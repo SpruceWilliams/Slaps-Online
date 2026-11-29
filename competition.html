@@ -1,34 +1,72 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <title>Competition</title>
-  <link rel="stylesheet" href="styles.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Competition | Slaps Online</title>
+  <link rel="icon" href="favicon.png" type="image/png" sizes="96x96">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="forms.css">
+  <link rel="stylesheet" href="competition.css">
+  <script src="js/config.js" defer></script>
+  <script src="js/api.js" defer></script>
+  <script src="js/competition.js" defer></script>
 </head>
 <body>
-  <main class="page">
-    <p><a href="index.html">← Back</a></p>
-
-    <h1 id="compTitle">Competition</h1>
-
-    <div id="loadingIndicator" class="loading">
-      <div class="spinner"></div>
-      <span>Loading competition…</span>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html" aria-label="Slaps Online home">
+        <img class="site-logo" src="isfpink.svg" alt="">
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="ratingtable.html">Rankings</a>
+        <a href="matchtable.html">Matches</a>
+        <a href="index.html#events">Events</a>
+        <a href="https://www.slapsgame.co.uk/">Play online ↗</a>
+      </nav>
+      <button type="button" class="theme-toggle" data-theme-toggle aria-label="Appearance"></button>
     </div>
-
-    <div id="compSummary"></div>
-
-    <h3>Standings</h3>
-    <div id="compStandings"></div>
-
-    <h3>All matches</h3>
-    <div id="compMatches"></div>
-
-    <h3>Player results</h3>
-    <div id="compPlayerCards"></div>
+  </header>
+  <main class="container stack competition-page" id="main-content">
+    <section class="card">
+      <a class="link-soft" href="index.html#events">← All events</a>
+      <h1 id="compTitle">Competition</h1>
+      <div id="loadingIndicator" class="loading" role="status">
+        <div class="spinner" aria-hidden="true"></div><span>Loading competition…</span>
+      </div>
+      <div id="competition-context"></div>
+      <div id="compSummary"></div>
+    </section>
+    <div id="competition-save-status" class="status-message" role="status" tabindex="-1" hidden></div>
+    <section class="card" id="competition-participants" aria-labelledby="participants-title" hidden>
+      <h2 id="participants-title">Participants</h2>
+      <ul id="participant-list" class="participant-list"></ul>
+    </section>
+    <section class="card" id="competition-groups" aria-labelledby="groups-title" hidden>
+      <h2 id="groups-title">Group standings</h2>
+      <div id="group-tables" class="competition-sections"></div>
+    </section>
+    <section class="card" id="competition-fixtures" aria-labelledby="fixtures-title" hidden>
+      <h2 id="fixtures-title">Upcoming fixtures</h2>
+      <div id="group-fixtures" class="competition-sections"></div>
+    </section>
+    <section class="card" id="competition-bracket" aria-labelledby="bracket-title" hidden>
+      <h2 id="bracket-title">Knockout bracket</h2>
+      <nav id="bracket-navigation" aria-label="Knockout rounds"></nav>
+      <div id="bracket-rounds" class="bracket-rounds"></div>
+    </section>
+    <section class="card" id="competition-final" aria-labelledby="final-title" hidden>
+      <h2 id="final-title">Final standings</h2>
+      <div id="final-standings"></div>
+    </section>
+    <section class="card" id="competition-results" hidden>
+      <h2 id="compStandingsTitle">Standings</h2>
+      <div id="compStandings"></div>
+      <h2 id="completed-results-title">Completed results</h2>
+      <div id="compMatches"></div>
+    </section>
+    <section id="compPlayerCards" aria-label="Player results"></section>
   </main>
-
-  <script src="js/config.js"></script>
-  <script src="js/competition.js"></script>
 </body>
 </html>

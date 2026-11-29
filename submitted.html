@@ -1,34 +1,42 @@
-
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Match submitted</title>
-  <style>
-    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 40px; }
-    .card { max-width: 640px; padding: 24px; border: 1px solid #ddd; border-radius: 12px; }
-    .muted { color: #666; }
-    a.button { display:inline-block; margin-top:16px; padding:10px 14px; border:1px solid #222; border-radius:10px; text-decoration:none; }
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Match receipt · Slaps Online</title>
+  <link rel="icon" href="favicon.png" type="image/png" sizes="96x96">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="forms.css">
+  <script src="js/config.js" defer></script>
+  <script src="js/api.js" defer></script>
+  <script src="js/gameform.js" defer></script>
 </head>
 <body>
-  <div class="card">
-    <h1>Match submitted</h1>
-    <p id="msg" class="muted">Processing…</p>
-    <a class="button" id="backLink" href="#">Submit another match</a>
-  </div>
-
-  <script>
-    const params = new URLSearchParams(location.search);
-    const matchId = params.get("matchId");
-
-    document.getElementById("msg").textContent =
-      matchId ? `Your match was recorded. Match ID: ${matchId}` : "Your match was recorded.";
-
-    // Back link to your form
-    const base = location.pathname.includes("/Slaps-Online/") ? "/Slaps-Online" : "";
-    document.getElementById("backLink").href = `${base}/gameform.html`;
-  </script>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html">
+        <img class="site-logo" src="isfpink.svg" alt="">
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="ratingtable.html">Rankings</a>
+        <a href="matchtable.html">Matches</a>
+        <a href="index.html#events">Events</a>
+        <a href="https://www.slapsgame.co.uk/">Play online ↗</a>
+      </nav>
+      <button type="button" class="theme-toggle" data-theme-toggle aria-label="Appearance"></button>
+    </div>
+  </header>
+  <main id="main" class="container stack match-entry">
+    <section class="card receipt" aria-labelledby="receipt-title">
+      <h1 id="receipt-title">Match receipt</h1>
+      <p id="receipt-message" role="status"></p>
+      <p id="receipt-id" hidden><strong>Match ID</strong> <span></span></p>
+      <div class="form-actions">
+        <a class="button button-primary" href="gameform.html">Record another match</a>
+        <a id="receipt-history" class="button button-secondary" href="matchtable.html">Match history</a>
+      </div>
+    </section>
+  </main>
 </body>
 </html>

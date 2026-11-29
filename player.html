@@ -1,53 +1,118 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <title>Player Stats</title>
-  <link rel="stylesheet" href="styles.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Player stats | Slaps Online</title>
+  <link rel="icon" href="favicon.png" type="image/png" sizes="96x96">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="profile.css">
+  <script src="js/config.js" defer></script>
+  <script src="js/api.js" defer></script>
+  <script src="js/player.js" defer></script>
 </head>
 <body>
-  <main class="page container">
-    <div class="stack">
-      <p><a href="ratingtable.html">← Back to ratings</a></p>
-
-      <div class="card">
-        <div class="card-head">
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html" aria-label="Slaps Online home">
+        <img class="site-logo" src="isfpink.svg" alt="">
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="ratingtable.html">Rankings</a>
+        <a href="matchtable.html">Matches</a>
+        <a href="index.html#events">Events</a>
+        <a href="https://www.slapsgame.co.uk/">Play online ↗</a>
+      </nav>
+      <button type="button" class="theme-toggle" data-theme-toggle aria-label="Appearance"></button>
+    </div>
+  </header>
+  <main class="container stack player-profile" id="main-content">
+    <div><a class="link-soft" href="ratingtable.html">← Back to rankings</a></div>
+    <section class="card profile-overview" aria-labelledby="playerTitle">
+      <div class="card-head">
+        <div>
           <h1 id="playerTitle">Player</h1>
-
-          <label class="toggle">
-            Include friendlies (non-rated)
-            <input type="checkbox" id="includeFriendlies" />
+          <p id="player-status" class="profile-meta" hidden></p>
+        </div>
+        <div id="recent-form" class="recent-form" hidden></div>
+      </div>
+      <div id="loadingIndicator" class="loading" role="status">
+        <div class="spinner" aria-hidden="true"></div><span>Loading player statistics…</span>
+      </div>
+      <p id="profile-error" class="muted" role="status" hidden></p>
+      <dl id="playerSummary" class="profile-metrics" hidden></dl>
+    </section>
+    <section id="profile-honours" class="card profile-honours" aria-labelledby="profile-honours-heading" hidden>
+      <div class="card-head">
+        <h2 id="profile-honours-heading">Honours</h2>
+        <strong id="profile-world-titles" hidden></strong>
+      </div>
+      <ul id="profile-honours-list"></ul>
+    </section>
+    <div id="profile-detail" class="profile-detail" hidden>
+      <section class="card profile-filters" aria-label="Filter player statistics">
+        <label for="profile-period">Period
+          <select id="profile-period">
+            <option value="all">All time</option>
+            <option value="30">Last 30 days</option>
+            <option value="90">Last 90 days</option>
+            <option value="365">Last 365 days</option>
+          </select>
+        </label>
+        <label for="profile-competition">Competition
+          <select id="profile-competition"><option value="">All competitions</option></select>
+        </label>
+        <label class="profile-check" for="includeFriendlies">
+          <input type="checkbox" id="includeFriendlies"> Include friendlies
+        </label>
+      </section>
+      <section class="card" aria-labelledby="elo-chart-heading">
+        <div class="card-head profile-chart-heading">
+          <h2 id="elo-chart-heading">Daily Elo progression</h2>
+          <span id="elo-day-count" class="muted"></span>
+        </div>
+        <p id="elo-empty" class="muted" hidden></p>
+        <div id="elo-interactive" hidden>
+          <div class="elo-plot" id="elo-plot">
+            <canvas id="eloChart" aria-hidden="true"></canvas>
+            <div id="elo-tooltip" class="elo-tooltip" aria-hidden="true" hidden></div>
+          </div>
+          <div class="elo-controls">
+            <label for="elo-point">Inspect a day of rated play</label>
+            <input type="range" id="elo-point" min="0" max="0" value="0" step="1">
+          </div>
+          <p id="elo-rank-note" class="profile-chart-note muted" hidden></p>
+        </div>
+        <div id="elo-calendar" class="elo-controls" hidden>
+          <label for="elo-date">Inspect by date</label>
+          <input id="elo-date" type="date">
+        </div>
+        <p id="elo-selection" class="muted" aria-live="polite"></p>
+        <a id="elo-match-link" href="matchtable.html" hidden></a>
+      </section>
+      <div class="profile-sections">
+        <details class="card profile-section">
+          <summary>Performance</summary>
+          <div id="playerPerformance"></div>
+        </details>
+        <details class="card profile-section">
+          <summary>Records and milestones</summary>
+          <dl id="playerExtras" class="profile-facts"></dl>
+        </details>
+        <details class="card profile-section">
+          <summary>Head-to-head</summary>
+          <label id="opponent-control" for="profile-opponent">Opponent
+            <select id="profile-opponent"></select>
           </label>
-        </div>
-
-        <div id="loadingIndicator" class="loading hidden">
-          <div class="spinner"></div>
-          <span>Loading player statistics...</span>
-        </div>
-
-        <div id="playerSummary"></div>
-        <div id="playerExtras"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-head">
-          <h3>Elo progression (rated)</h3>
-        </div>
-        <div class="chart-wrap">
-          <canvas id="eloChart"></canvas>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-head">
-          <h3>Matches</h3>
-        </div>
-        <div id="playerMatches"></div>
+          <div id="profile-rivalry"></div>
+        </details>
+        <details class="card profile-section profile-match-section">
+          <summary>Match history <span id="profile-match-count" class="muted"></span></summary>
+          <div id="playerMatches"></div>
+        </details>
       </div>
     </div>
   </main>
-
-  <script src="js/config.js"></script>
-  <script src="js/player.js"></script>
 </body>
 </html>

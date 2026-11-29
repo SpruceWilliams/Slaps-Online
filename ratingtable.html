@@ -1,29 +1,41 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-    <head>
-        <meta charset="UTF-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>Slaps Online: Current World Rankings</title>
-        <link rel="stylesheet" href="styles.css">
-    </head>
-
-    <body>
-        <header class="site-header">
-            <div class="header-inner">
-                <a href="index.html"><img src="isfpink.svg" alt="ISF Logo" class="site-logo"></a>
-                <span class="site-title">Welcome to the Official Slaps World Rankings</span>
-            </div>
-        </header>
-            <section>
-                <h2>Current World Rankings</h2>
-                    <div class="table-narrow">
-                        <div id="elo-full">Loading ratings…</div>
-                    </div>
-            </section>
-
-            <script src="js/config.js" defer></script>
-            <script src="https://cdn.jsdelivr.net/npm/twemoji@14.0.2/dist/twemoji.min.js" defer></script>
-            <script src="js/ratings.js" defer></script>
-            <script src="js/elotable.js" defer></script>
-    </body>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Current World Rankings | Slaps Online</title>
+  <link rel="icon" href="favicon.png" type="image/png" sizes="96x96">
+  <link rel="stylesheet" href="styles.css">
+  <script src="js/config.js" defer></script>
+  <script src="js/api.js" defer></script>
+  <script src="js/ratings.js" defer></script>
+  <script src="js/elotable.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html" aria-label="Slaps Online home">
+        <img class="site-logo" src="isfpink.svg" alt="">
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="ratingtable.html" aria-current="page">Rankings</a>
+        <a href="matchtable.html">Matches</a>
+        <a href="index.html#events">Events</a>
+        <a href="https://www.slapsgame.co.uk/">Play online ↗</a>
+      </nav>
+      <button type="button" class="theme-toggle" data-theme-toggle aria-label="Appearance"></button>
+    </div>
+  </header>
+  <main class="container stack" id="main-content">
+    <section class="card" aria-labelledby="page-title">
+      <div class="card-head">
+        <h1 id="page-title">Current world rankings</h1>
+        <a class="button button-primary" href="gameform.html">Record a match ↗</a>
+      </div>
+      <p class="muted">Players qualify after five rated matches. Recent form is shown most recent first. <a href="index.html#players-title">Find any player</a>.</p>
+      <div id="elo-full"><p class="muted" role="status">Loading rankings…</p></div>
+    </section>
+  </main>
+</body>
 </html>

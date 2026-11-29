@@ -1,3 +1,5 @@
+const { escapeHtml } = window.Slaps;
+
 // ----------------------------
 // Helpers
 // ----------------------------
@@ -12,13 +14,8 @@ function toNum(v) {
 }
 
 function formatDate(value) {
-  if (!value) return "";
-  const d = new Date(value);
-  if (isNaN(d)) return String(value);
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const dd = String(d.getDate()).padStart(2, "0");
-  return `${yyyy}-${mm}-${dd}`;
+  const day = String(value || "");
+  return day.match(/^\d{4}-\d{2}-\d{2}/)?.[0] || day;
 }
 
 function getCompetitionName(m) {
@@ -44,12 +41,7 @@ function getMatchDate(m) {
 }
 
 function fetchMatches() {
-  const url = new URL(API.BASE);
-  url.search = new URLSearchParams({ action: "matches" });
-  return fetch(url).then(r => {
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return r.json();
-  });
+  return window.Slaps.get("matches");
 }
 
 // ----------------------------
@@ -206,8 +198,8 @@ function renderRecords(records, ratedOnly) {
       return `
         <div class="leader-row">
           <span class="leader-rank">${i+1}.</span>
-          <span class="leader-name">${p.name}</span>
-          <span class="leader-value">${val}${suffix}</span>
+          <span class="leader-name">${escapeHtml(p.name)}</span>
+          <span class="leader-value">${escapeHtml(val)}${suffix}</span>
         </div>
       `;
     }).join("");
@@ -228,13 +220,13 @@ function renderRecords(records, ratedOnly) {
 
           <span>
             <div>
-              <strong>${m.eloMainPlayer}</strong>
-              <span class="muted">vs ${m.eloOtherPlayer}</span>
+              <strong>${escapeHtml(m.eloMainPlayer)}</strong>
+              <span class="muted">vs ${escapeHtml(m.eloOtherPlayer)}</span>
             </div>
 
             <div class="muted" style="font-size:0.9em; margin-top:2px;">
-              ${m.dateStr ? m.dateStr : "—"}
-              ${m.compName ? ` • ${m.compName}` : ""}
+              ${escapeHtml(m.dateStr ? m.dateStr : "—")}
+              ${m.compName ? ` • ${escapeHtml(m.compName)}` : ""}
             </div>
           </span>
 
@@ -251,14 +243,14 @@ function renderRecords(records, ratedOnly) {
         <span class="leader-rank">${i+1}.</span>
 
         <span>
-          <div>${m.player1} vs ${m.player2}</div>
+          <div>${escapeHtml(m.player1)} vs ${escapeHtml(m.player2)}</div>
           <div class="muted" style="font-size:0.9em; margin-top:2px;">
-            ${m.dateStr ? m.dateStr : "—"}
-            ${m.compName ? ` • ${m.compName}` : ""}
+            ${escapeHtml(m.dateStr ? m.dateStr : "—")}
+            ${m.compName ? ` • ${escapeHtml(m.compName)}` : ""}
           </div>
         </span>
 
-        <span class="leader-value">${m[valueKey]}</span>
+        <span class="leader-value">${escapeHtml(m[valueKey])}</span>
       </div>
     `).join("");
   }
@@ -268,7 +260,7 @@ function renderRecords(records, ratedOnly) {
     return list.map((x,i)=>`
       <div class="leader-row">
         <span class="leader-rank">${i+1}.</span>
-        <span>${x.a} vs ${x.b}</span>
+        <span>${escapeHtml(x.a)} vs ${escapeHtml(x.b)}</span>
         <span class="leader-value">${x.count}</span>
       </div>
     `).join("");

@@ -1,0 +1,152 @@
+.competition-page #competition-save-status { margin: 0; }
+.scorecard-jump { margin-bottom: .65rem; }
+.scorecard-overview {
+  display: grid;
+  gap: .2rem;
+  padding: .75rem .85rem;
+  border-inline-start: 3px solid var(--green);
+  border-radius: .55rem;
+  background: var(--surface-2);
+}
+.scorecard-overview p { margin: 0; }
+.competition-page .league-scorecard { width: 100%; table-layout: fixed; }
+.league-scorecard :is(th, td) { overflow-wrap: anywhere; }
+.league-scorecard th:nth-child(-n+3) { width: 17%; }
+.league-scorecard :is(th, td):nth-child(n+4):nth-child(-n+7) { text-align: right; }
+.league-scorecard th:last-child { width: 17%; }
+.league-scorecard .scorecard-editor-row td { padding: .6rem 0; }
+.league-scorecard .scorecard-cell-label { display: none; }
+.league-scorecard .scorecard-action { font-size: .875rem; }
+.league-scorecard .scorecard-action .button { max-width: 100%; text-align: center; white-space: normal; }
+.league-scorecard .scorecard-elo { display: block; color: var(--green); font-weight: 700; }
+.league-scorecard .scorecard-elo.muted { color: var(--muted); font-weight: 400; }
+.league-scorecard .scorecard-result { font-variant-numeric: tabular-nums; }
+.league-scorecard .player-link { overflow-wrap: anywhere; }
+.fixture-editor { padding: .75rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); min-width: 0; }
+.fixture-editor :is(.fixture-entry, .scorecard-fields) { display: grid; gap: .7rem; }
+.fixture-editor .scorecard-fields { border: 0; margin: 0; padding: 0; }
+.fixture-editor .fixture-entry label { overflow-wrap: anywhere; }
+.fixture-editor .fixture-sides { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .55rem; }
+.fixture-editor .fixture-sides > div { min-width: 0; }
+.fixture-editor .fixture-sides h5 { margin: 0 0 .25rem; font-size: 1rem; overflow-wrap: anywhere; }
+.fixture-editor .fixture-sides label + label { margin-top: .35rem; }
+.fixture-editor .status-message { margin: 0; }
+
+.historical-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .2rem 1rem;
+  margin-bottom: .75rem;
+}
+.historical-navigation a { padding-block: .35rem; font-weight: 700; }
+.competition-page .historical-bracket {
+  display: grid;
+  grid-auto-flow: row;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 1.15rem;
+  overflow: visible;
+}
+.historical-bracket-path {
+  --round-gap: clamp(2rem, 5vw, 4rem);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .9rem var(--round-gap);
+}
+.competition-page .historical-bracket .historical-bracket-round {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: .65rem;
+  padding: 0;
+  border: 0;
+}
+.historical-bracket-round h3, .historical-match h4 { margin: 0; }
+.historical-semifinals {
+  --semis-gap: .65rem;
+  position: relative;
+  display: grid;
+  grid-auto-rows: 1fr;
+  gap: var(--semis-gap);
+}
+.historical-final-card { display: grid; align-items: center; position: relative; }
+.historical-bronze { width: min(100%, 29rem); }
+.historical-match {
+  position: relative;
+  padding: .65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  min-width: 0;
+}
+.historical-match-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .2rem .65rem;
+  margin-bottom: .45rem;
+  font-size: .875rem;
+}
+.historical-match-players { list-style: none; margin: 0; padding: 0; }
+.historical-match-players li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(1.5rem, auto);
+  align-items: baseline;
+  gap: .4rem;
+  padding: .4rem .45rem;
+}
+.historical-match-winner {
+  border-radius: .35rem;
+  background: var(--lime);
+  color: var(--forest);
+  font-weight: 700;
+}
+.historical-match-winner a { color: inherit; }
+.historical-player { overflow-wrap: anywhere; }
+.historical-player .country-flag { margin-inline-end: .25rem; }
+.historical-winner-label { font-size: .74rem; }
+.historical-score { grid-column: 3; text-align: end; font-variant-numeric: tabular-nums; }
+.historical-match-meta { margin: .35rem .45rem 0; font-size: .84rem; }
+.historical-table .table th { white-space: nowrap; }
+.historical-table .table :is(th, td):not(:first-child) { font-variant-numeric: tabular-nums; }
+.historical-group-results > summary { cursor: pointer; font-weight: 700; padding: .4rem 0; }
+.historical-group-results[open] > summary { margin-bottom: .3rem; }
+
+@media (min-width: 641px) {
+  .historical-semifinals .historical-match::after, .historical-final-card::before {
+    content: "";
+    position: absolute;
+    inset-block-start: 50%;
+    width: calc(var(--round-gap) / 2);
+    border-top: 1px solid var(--control-border);
+  }
+  .historical-semifinals .historical-match::after { inset-inline-start: 100%; }
+  .historical-final-card::before { inset-inline-end: 100%; }
+  .historical-semifinals::after {
+    content: "";
+    position: absolute;
+    inset-inline-start: calc(100% + var(--round-gap) / 2 - .5px);
+    inset-block: calc((100% - var(--semis-gap)) / 4);
+    border-inline-start: 1px solid var(--control-border);
+  }
+}
+
+@media (max-width: 640px) {
+  .historical-bracket-path { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 760px) {
+  .competition-page .league-scorecard { display: block; }
+  .league-scorecard thead {
+    position: absolute; width: 1px; height: 1px; padding: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .league-scorecard tbody { display: grid; gap: .55rem; }
+  .league-scorecard tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem .7rem; border: 1px solid var(--border); border-radius: var(--radius); padding: .6rem; }
+  .league-scorecard tbody tr td { padding: 0; border: 0; min-width: 0; }
+  .league-scorecard tbody tr td:nth-child(n+4):nth-child(-n+7) { text-align: start; }
+  .league-scorecard .scorecard-cell-label { display: block; color: var(--muted); font-size: .76rem; font-weight: 700; }
+  .league-scorecard .scorecard-winner, .league-scorecard .scorecard-action { grid-column: 1 / -1; }
+  .league-scorecard tbody tr td.scorecard-unplayed { display: none; }
+  .league-scorecard .scorecard-action .button { width: 100%; justify-content: center; }
+  .league-scorecard .scorecard-editor-row { display: block; border: 0; padding: 0; }
+}

@@ -1,64 +1,117 @@
-console.log("ratings.js LOADED — version 2026-02-04-emoji-test");
-console.log("API in ratings.js:", window.API);
-
-function countryCodeToFlag(code) {
-  const c = String(code || "GB").trim().toUpperCase();
-  if (!/^[A-Z]{2}$/.test(c)) return "🇬🇧";
-  return c.replace(/./g, ch => String.fromCodePoint(127397 + ch.charCodeAt(0)));
-}
-
-
 function fetchRatings(limit) {
-  const url = new URL(API.BASE);
-  const params = new URLSearchParams({ action: "ratings" });
-  if (limit != null) params.set("limit", limit);
-  url.search = params;
-  return fetch(url).then(r => r.json());
+  return window.Slaps.get("ratings", limit == null ? {} : { limit });
 }
-
 
 function renderRatings(containerId, ratings) {
+  if (!Array.isArray(ratings)) throw new Error("The rankings response is invalid.");
   const container = document.getElementById(containerId);
-  if (!container) return;
-
-  container.innerHTML = `
-    <div class="table-wrap">
-      <table class="table table-compact">
-        <thead>
-          <tr>
-            <th class="col-rank">#</th>
-            <th>Player</th>
-            <th class="col-num">Elo</th>
-            <th class="col-num">Games</th>
-            <th class="col-form">Form (last 5)</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${ratings.map((r, i) => `
-            <tr>
-              <td class="col-rank">${i + 1}</td>
-              <td>
-                <span class="player-cell">
-                  <span class="flag">${countryCodeToFlag(r.flag || "GB")}</span>
-                  <a class="player-link" href="player.html?player=${encodeURIComponent(r.player_name)}">
-                    ${r.player_name}
-                  </a>
-                </span>
-              </td>
-              <td class="col-num">${Math.round(r.elo)}</td>
-              <td class="col-num">${r.games_played}</td>
-              <td class="col-form"><span class="form5">${r.form5 || "-----"}</span></td>
-            </tr>
-          `).join("")}
-        </tbody>
-      </table>
-    </div>
-  `;
-
-  if (window.twemoji) {
-    window.twemoji.parse(container, { folder: "svg", ext: ".svg" });
+  container.replaceChildren();
+  if (!ratings.length) {
+    const message = document.createElement("p");
+    message.className = "muted";
+    message.textContent = "No players currently qualify for the rankings.";
+    container.append(message);
+    return;
   }
+
+  const table = document.createElement("table");
+  table.className = "table table-compact ranking-table";
+  const header = table.createTHead().insertRow();
+  for (const [label, className] of [
+    ["Rank", "col-rank"],
+    ["Player", ""],
+    ["Elo", "col-num rating-value"],
+    ["Rated matches", "col-num col-played"],
+    ["Form", "col-form"]
+  ]) {
+    const th = document.createElement("th");
+    th.scope = "col";
+    th.className = className;
+    th.textContent = label;
+    header.append(th);
+  }
+
+  const body = table.createTBody();
+  ratings.forEach((rating, index) => {
+    const row = body.insertRow();
+    const rank = row.insertCell();
+    rank.className = "col-rank";
+    rank.textContent = index + 1;
+
+    const player = row.insertCell();
+    const cell = document.createElement("span");
+    cell.className = "player-cell";
+    const details = document.createElement("span");
+    details.className = "ranking-player-details";
+    const link = document.createElement("a");
+    link.className = "player-link";
+    link.href = `player.html?player=${encodeURIComponent(rating.player_id || rating.id || rating.player_name)}`;
+    link.textContent = rating.player_name;
+    const country = window.Slaps.flag(rating.nationality || rating.flag);
+    if (country) cell.append(country);
+    details.append(link);
+    cell.append(details);
+    player.append(cell);
+
+    const elo = row.insertCell();
+    elo.className = "col-num rating-value";
+    elo.textContent = rating.elo;
+    const played = row.insertCell();
+    played.className = "col-num col-played";
+    played.textContent = rating.games_played;
+
+    const form = row.insertCell();
+    form.className = "col-form";
+    const badges = document.createElement("span");
+    badges.className = "ranking-form";
+    const outcomes = String(rating.form5 || "").toUpperCase().match(/[WL]/g) || [];
+    if (!outcomes.length) badges.textContent = "—";
+    for (const outcome of outcomes.slice(0, 5)) {
+      const badge = document.createElement("span");
+      badge.className = outcome === "W" ? "form-result form-win" : "form-result form-loss";
+      badge.textContent = outcome;
+      badge.title = outcome === "W" ? "Win" : "Loss";
+      badges.append(badge);
+    }
+    form.append(badges);
+
+    const summary = document.createElement("span");
+    summary.className = "ranking-mobile-meta";
+    const matchCount = document.createElement("span");
+    matchCount.textContent = `${rating.games_played} rated ${Number(rating.games_played) === 1 ? "match" : "matches"}`;
+    summary.append(matchCount);
+    if (outcomes.length) {
+      const recentForm = badges.cloneNode(true);
+      recentForm.setAttribute("role", "group");
+      recentForm.setAttribute("aria-label", "Recent form");
+      summary.append(recentForm);
+    }
+    details.append(summary);
+  });
+
+  const wrapper = document.createElement("div");
+  wrapper.className = "table-wrap";
+  wrapper.append(table);
+  container.append(wrapper);
 }
 
-
-
+async function loadRankings(containerId, limit) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  const status = document.createElement("p");
+  status.className = "muted";
+  status.setAttribute("role", "status");
+  status.textContent = "Loading rankings…";
+  container.replaceChildren(status);
+  try {
+    renderRatings(containerId, await fetchRatings(limit));
+  } catch {
+    status.textContent = "The rankings could not be loaded.";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button button-secondary";
+    button.textContent = "Retry rankings";
+    button.addEventListener("click", () => loadRankings(containerId, limit), { once: true });
+    container.replaceChildren(status, button);
+  }
+}

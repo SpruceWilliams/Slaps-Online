@@ -5,18 +5,29 @@
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>Slaps Online: How Does the Rating System Work?</title>
         <script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"></script>
+        <link rel="icon" href="favicon.png" type="image/png" sizes="96x96">
+        <script src="js/api.js" defer></script>
         <link rel="stylesheet" href="styles.css">
     </head>
 
     <body>
 
-        <header class="site-header">
-            <div class="header-inner">
-                <a href="index.html"><img src="isfpink.svg" alt="ISF Logo" class="site-logo"></a>
-                <span class="site-title">How Does the Rating System Work?</span>
-            </div>
-        </header>
-        <main class="container">
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html" aria-label="Slaps Online home">
+        <img class="site-logo" src="isfpink.svg" alt="">
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="ratingtable.html">Rankings</a>
+        <a href="matchtable.html">Matches</a>
+        <a href="index.html#events">Events</a>
+        <a href="https://www.slapsgame.co.uk/">Play online ↗</a>
+      </nav>
+      <button type="button" class="theme-toggle" data-theme-toggle aria-label="Appearance"></button>
+    </div>
+  </header>
+        <main id="main-content" class="container">
             <div class="stack">
                 <article class="prose card">
                     <h2>How Does the Rating System Work?</h2>
@@ -255,4 +266,5 @@
                 </article>
             </div>
         </main>
-            
+  </body>
+</html>

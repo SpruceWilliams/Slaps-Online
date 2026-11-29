@@ -1,56 +1,57 @@
 <!doctype html>
-<html>
+<html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <title>Head-to-Head</title>
-  <link rel="stylesheet" href="styles.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Head-to-head | Slaps Online</title>
+  <link rel="icon" href="favicon.png" type="image/png" sizes="96x96">
+  <link rel="stylesheet" href="styles.css">
+  <script src="js/config.js" defer></script>
+  <script src="js/api.js" defer></script>
+  <script src="js/h2h.js" defer></script>
 </head>
 <body>
-  <main class="page">
-    <p><a href="index.html">← Back to ratings</a></p>
-
-    <h1>Head-to-Head</h1>
-
-    <div id="loadingIndicator" class="loading" style="display:none;">
-      <div class="spinner"></div>
-      <span>Loading head-to-head…</span>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html" aria-label="Slaps Online home">
+        <img class="site-logo" src="isfpink.svg" alt="">
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="ratingtable.html">Rankings</a>
+        <a href="matchtable.html">Matches</a>
+        <a href="index.html#events">Events</a>
+        <a href="https://www.slapsgame.co.uk/">Play online ↗</a>
+      </nav>
+      <button type="button" class="theme-toggle" data-theme-toggle aria-label="Appearance"></button>
     </div>
-
-    <div class="card" style="margin: 12px 0;">
-      <div style="display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end;">
-        <div>
-          <label>Player A</label><br>
-          <select id="pA" style="min-width:220px;"></select>
-        </div>
-        <div>
-          <label>Player B</label><br>
-          <select id="pB" style="min-width:220px;"></select>
-        </div>
-
-        <div>
-            <label>Mode</label><br>
-            <select id="compareMode">
-                <option value="h2h" selected>Head-to-head</option>
-                <option value="overall">Overall stats</option>
-            </select>
-        </div>
-
-        <label class="toggle" style="margin-left:8px;">
-          Rated only
-          <input type="checkbox" id="ratedOnly" checked>
+  </header>
+  <main class="container stack comparison-page" id="main-content">
+    <section class="card">
+      <h1>Head-to-head</h1>
+      <div id="loadingIndicator" class="loading" role="status"><span class="spinner" aria-hidden="true"></span><span>Loading comparison…</span></div>
+      <div class="grid-2">
+        <label class="form-field" for="pA">Player A
+          <select id="pA" disabled><option value="">Select player…</option></select>
         </label>
+        <label class="form-field" for="pB">Player B
+          <select id="pB" disabled><option value="">Select player…</option></select>
+        </label>
+        <label class="form-field" for="compareMode">Mode
+          <select id="compareMode" disabled>
+            <option value="h2h">Head-to-head</option>
+            <option value="overall">Overall stats</option>
+          </select>
+        </label>
+        <div class="form-actions">
+          <label class="toggle"><input type="checkbox" id="ratedOnly" disabled>Rated only</label>
+          <button id="swapPlayers" type="button" disabled>Swap players</button>
+        </div>
       </div>
-
-      <button id="swapPlayers" style="padding:6px 10px; cursor:pointer;">Swap</button>
-    </div>
-
-    <div id="h2hSummary"></div>
-
-    <h3>Matches</h3>
-    <div id="h2hMatches"></div>
+      <div id="comparison-error" class="status-message error" role="status"></div>
+    </section>
+    <section id="h2hSummary" class="card comparison-summary" aria-labelledby="comparison-title" hidden></section>
+    <section id="h2hMatches" class="card comparison-results" aria-labelledby="meeting-title" hidden></section>
   </main>
-
-  <script src="js/config.js"></script>
-  <script src="js/h2h.js"></script>
 </body>
 </html>
