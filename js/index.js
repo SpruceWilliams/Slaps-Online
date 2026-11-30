@@ -163,7 +163,7 @@
         for (const applicant of event.approved) names.append(element("li", applicant.name));
         card.append(element("p", "Approved entrants", "event-label"), names);
       }
-      if (event.registration_open === true) card.append(renderSignup(event));
+      card.append(renderSignup(event));
     }
     return card;
   }

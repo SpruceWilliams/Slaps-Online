@@ -163,9 +163,8 @@
   }
 
   function renderSummary(summary) {
-    const elo = rating(profile.elo);
     byId('playerSummary').innerHTML = metricList([
-      [profile.rating_source === 'recorded' ? 'Last recorded Elo' : 'Current Elo', elo ?? (profile.games_played > 0 ? 'Unavailable' : 'Unrated')], ['Matches', selectedMatches.length],
+      [profile.rating_source === 'recorded' ? 'Last recorded Elo' : 'Current Elo', rating(profile.elo) ?? 'Unrated'], ['Matches', selectedMatches.length],
       ['Wins–losses', record(summary.wins, summary.losses)], ['Win rate', percentage(summary.wins, selectedMatches.length)]
     ]);
     const form = byId('recent-form');
@@ -191,7 +190,7 @@
       (history.verified_from ? ` · Verified since ${when(history.verified_from)}` : '') :
       historyLoading ? 'Checking ranking history…' : profile.games_played < 5 ? 'Unranked' : 'Unavailable';
     byId('playerExtras').innerHTML = metricList([
-      ...(bestRank || historyLoading || history?.rank_timeline?.length ? [['Career-best rank', best]] : []),
+      ['Career-best rank', best],
       ['Highest Elo (rated)', summary.peak ?? '—'], ['Lowest Elo (rated)', summary.low ?? '—'],
       ['Longest winning streak', summary.streak ? `${summary.streak} ${summary.streak === 1 ? 'win' : 'wins'}` : '—'],
       ['Best win by opponent Elo', description(summary.best)],
@@ -325,8 +324,7 @@
     const note = byId('elo-rank-note');
     const scope = period.value !== 'all' || !!competition.value;
     const rankNote = historyLoading ? 'Checking historical rankings…' :
-      history?.rank_timeline?.length && chart.some(point => point.rank_status === 'unavailable') ?
-        'Historical rankings appear where they can be verified.' : '';
+      chart.some(point => point.rank_status === 'unavailable') ? 'Historical rankings appear where they can be verified.' : '';
     note.textContent = [scope ? 'Dates follow your filters. Each point uses the full rated history for that day.' :
       'Each point shows the final recorded Elo for a day of rated play.', rankNote].filter(Boolean).join(' ');
     note.hidden = !chart.length;
@@ -345,7 +343,6 @@
     if (point.rank != null) return `End-of-day rank #${point.rank}${point.rank_total ? ` of ${point.rank_total}` : ''}`;
     if (point.rank_status === 'unranked') return 'Unranked';
     if (historyLoading) return missingRank();
-    if (!history?.rank_timeline?.length) return '';
     return `Rank unavailable${point.rank_reason ? ' · ' + point.rank_reason : ''}`;
   }
 
@@ -363,14 +360,14 @@
     if (exact >= 0) { selectPoint(exact); return; }
     const known = history?.rank_timeline?.findLast(point => point.date <= requested);
     readout.textContent = [when(requested), known?.elo == null ? 'Elo unavailable' : `End-of-day Elo ${known.elo}`,
-      rankLabel(known || {})].filter(Boolean).join(' · ');
+      rankLabel(known || {})].join(' · ');
     byId('elo-match-link').hidden = true;
     showTooltip = false;
     const preceding = chart.findLastIndex(point => point.date <= requested);
     if (preceding >= 0) {
       index = preceding;
       slider.value = String(index);
-      slider.setAttribute('aria-valuetext', selectionDetails(chart[index]).filter(Boolean).join(' · '));
+      slider.setAttribute('aria-valuetext', selectionDetails(chart[index]).join(' · '));
     }
     redraw();
   }
@@ -381,7 +378,7 @@
     slider.value = String(index);
     datePicker.value = chart[index].date;
     const description = selectionDetails(chart[index]);
-    const summary = description.filter(Boolean).join(' · ');
+    const summary = description.join(' · ');
     slider.setAttribute('aria-valuetext', summary);
     readout.textContent = summary;
     const link = byId('elo-match-link');
@@ -490,7 +487,7 @@
     tooltip.hidden = !showTooltip;
     if (!showTooltip) return;
     const [date, elo, rank, change, matches] = selectionDetails(chart[index]);
-    tooltip.innerHTML = `<strong>${escapeHtml(`${date} · ${elo}`)}</strong>${rank ? `<span>${escapeHtml(rank)}</span>` : ''}<span>${escapeHtml(change)}</span><span>${escapeHtml(matches)}</span>`;
+    tooltip.innerHTML = `<strong>${escapeHtml(`${date} · ${elo}`)}</strong><span>${escapeHtml(rank)}</span><span>${escapeHtml(change)}</span><span>${escapeHtml(matches)}</span>`;
     const maxLeft = width - tooltip.offsetWidth - 6;
     const left = Math.max(6, Math.min(maxLeft, x + 12));
     const above = y >= tooltip.offsetHeight + 15;

@@ -1,5 +1,4 @@
 (() => {
-  const legacy = window.API?.LEGACY === true;
   const receiptKey = "slaps.match-receipt.v1";
   const form = document.getElementById("match-form");
   const receipt = document.getElementById("receipt-message");
@@ -26,19 +25,19 @@
     if (result.status === "pending") {
       return "Your result is awaiting referee verification. Elo updates after approval.";
     }
-    return "Your match was recorded.";
+    return result.eloApplied ? "Your match was recorded and both players’ Elo was updated." : "Your match was recorded.";
   }
 
   if (receipt) {
-    const result = readSession(receiptKey);
-    const reference = legacy ? new URLSearchParams(window.location.search).get("matchId") : null;
-    if (!result || typeof result.id !== "string" || (reference && reference !== result.id)) {
-      if (/^[1-9]\d*$/.test(reference || "")) {
-        document.getElementById("receipt-history").href = "matchtable.html?" + new URLSearchParams({ match: reference });
-        receipt.textContent = "Find the recorded result in match history.";
-      } else {
-        receipt.textContent = "There is no confirmed receipt in this tab. Check match history or return to your draft.";
-      }
+    const reference = new URLSearchParams(window.location.search).get("matchId");
+    const result = reference === null ? readSession(receiptKey) : null;
+    if (/^[1-9]\d*$/.test(reference || "") && Number.isSafeInteger(Number(reference))) {
+      document.getElementById("receipt-history").href = "matchtable.html?" + new URLSearchParams({ match: reference });
+      receipt.textContent = "Check match history to verify this result.";
+      return;
+    }
+    if (typeof result?.id !== "string") {
+      receipt.textContent = "There is no confirmed receipt in this tab. Check match history or return to your draft.";
       return;
     }
     receipt.textContent = describeResult(result);
@@ -75,20 +74,7 @@
   const fixtureId = params.get("fixture");
   const fixtureEventId = params.get("competition");
   const fixtureMode = params.has("fixture");
-  if (legacy) {
-    document.getElementById("match-intro").textContent = "Record a friendly or a rated result.";
-    if (fixtureMode) {
-      form.hidden = true;
-      document.getElementById("fixture-context").hidden = false;
-      document.getElementById("fixture-title").textContent = "Competition fixture";
-      document.getElementById("fixture-status").textContent = "Open the match form to record a standalone result.";
-      const link = document.getElementById("back-to-competition");
-      link.href = "gameform.html";
-      link.textContent = "Open match form";
-      return;
-    }
-  }
-  const draftKey = "slaps.match-draft.v1" + (legacy ? ":legacy" : fixtureMode ? ":" + fixtureEventId + ":" + fixtureId : "");
+  const draftKey = "slaps.match-draft.v1" + (fixtureMode ? ":" + fixtureEventId + ":" + fixtureId : "");
   const savedDraft = readSession(draftKey) || {};
   const pickers = [];
   let knownPlayers = [];
@@ -156,7 +142,7 @@
 
   function updateButton() {
     submit.disabled = submitting || completed || (fixtureMode && !fixture && !attempt);
-    submit.textContent = submitting ? "Saving result…" : attempt && !legacy ? "Retry same result" : "Submit result";
+    submit.textContent = submitting ? "Saving result…" : attempt ? "Retry same result" : "Submit result";
   }
 
   function lockDraft(locked) {
@@ -167,14 +153,6 @@
       updateMatchType();
       pickers.forEach(picker => picker.updateMode());
     }
-  }
-
-  function stopUnconfirmedLegacySave() {
-    completed = true;
-    newDraft.disabled = false;
-    newDraft.hidden = false;
-    document.getElementById("verify-legacy-save").hidden = false;
-    showStatus("The save could not be confirmed. Check match history before starting another draft.", "error", true);
   }
 
   function changes() {
@@ -267,10 +245,7 @@
     const name = root.querySelector(".new-player-name");
     const nationality = root.querySelector(".new-player-nationality");
     const label = root.querySelector('label[for="' + search.id + '"]');
-    if (legacy) {
-      nationality.hidden = true;
-      root.querySelector('label[for="' + nationality.id + '"]').hidden = true;
-    } else api.populateNationalities(nationality);
+    api.populateNationalities(nationality);
     let selected = original.selected || null;
     let adding = Boolean(original.adding);
     let fixed = false;
@@ -292,7 +267,7 @@
       fields.hidden = !adding;
       name.required = adding;
       name.disabled = !adding;
-      nationality.disabled = !adding || legacy;
+      nationality.disabled = !adding;
       toggle.textContent = adding ? "Choose an existing player" : "Add new player";
       toggle.setAttribute("aria-expanded", String(adding));
       suggestions.close();
@@ -353,7 +328,7 @@
             name.reportValidity();
             return null;
           }
-          return { newPlayer: { name: name.value.trim(), ...(legacy ? {} : { nationality: nationality.value }) } };
+          return { newPlayer: { name: name.value.trim(), nationality: nationality.value } };
         }
         if (!selected) {
           search.setCustomValidity("Choose a player from the list or add a new player.");
@@ -368,7 +343,7 @@
   function updateMatchType() {
     const controls = form.elements;
     const type = controls.match_type.value;
-    const manualTournament = !legacy && !fixtureMode && type === "tournament";
+    const manualTournament = !fixtureMode && type === "tournament";
     const hasRating = fixtureMode ? !fixtureEvent || (fixtureEvent.elo_eligible ?? fixtureEvent.format_rules?.elo_eligible) !== false : type !== "friendly";
     controls.match_type.disabled = fixtureMode;
     stageField.hidden = !manualTournament;
@@ -384,7 +359,7 @@
     controls.referee.required = hasRating;
     competitionField.hidden = fixtureMode;
     competitionInput.disabled = fixtureMode;
-    competitionInput.required = !fixtureMode && (legacy || type !== "friendly");
+    competitionInput.required = !fixtureMode && type !== "friendly";
     document.getElementById("competition-optional").hidden = competitionInput.required;
   }
 
@@ -630,7 +605,7 @@
       referee: fields.referee.disabled ? "" : fields.referee.value.trim(),
       ...competition
     };
-    if (!legacy && !fixtureMode && matchType === "tournament") payload.stage = fields.stage.value;
+    if (!fixtureMode && matchType === "tournament") payload.stage = fields.stage.value;
     for (const [index, player] of [player1, player2].entries()) {
       const side = index + 1;
       if (player.playerId) payload["player" + side + "_id"] = player.playerId;
@@ -687,7 +662,8 @@
       if (matchId === undefined || matchId === null || !String(matchId).trim()) {
         throw new Error("The server did not return a match ID.");
       }
-      const resultReceipt = { id: String(matchId), status: result.status, competitionId: payload.fixture_id ? payload.event_id : "" };
+      const resultReceipt = { id: String(matchId), status: result.status, eloApplied: result.elo_applied === true,
+        competitionId: payload.fixture_id ? payload.event_id : "" };
       completed = true;
       writeSession(draftKey, null);
       if (writeSession(receiptKey, resultReceipt)) {
@@ -696,15 +672,7 @@
         showStatus(describeResult(resultReceipt) + " Match ID " + resultReceipt.id + ".", "success", true);
       }
     } catch (error) {
-      if (legacy) {
-        if (error.code === "legacy_invalid_form") {
-          attempt = null;
-          lockDraft(false);
-          showStatus(error.message, "error", true);
-        } else {
-          stopUnconfirmedLegacySave();
-        }
-      } else if (error.code === "submission_conflict") {
+      if (error.code === "submission_conflict") {
         completed = true;
         newDraft.disabled = false;
         newDraft.hidden = false;
@@ -728,8 +696,7 @@
   changes();
   if (attempt) {
     lockDraft(true);
-    if (legacy) stopUnconfirmedLegacySave();
-    else showStatus("This draft may already be saved. Retry it to check for an existing receipt.");
+    showStatus("This draft may already be saved. Retry it to check for an existing receipt.");
   }
   updateButton();
   if (fixtureMode) {
