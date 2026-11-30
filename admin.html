@@ -161,7 +161,8 @@
             <h4 id="preview-title" tabindex="-1">Correction preview</h4>
             <div id="preview-changes"></div>
             <div id="conflict-resolution" class="status-message" hidden>
-              <label class="check-field"><input id="confirm-conflicts" type="checkbox"> I authorise voiding the listed played knockout results and keeping their audit records.</label>
+              <label id="knockout-resolution" class="check-field" hidden><input id="confirm-conflicts" type="checkbox"> I authorise voiding the listed played knockout results and keeping their audit records.</label>
+              <label id="historical-resolution" class="check-field" hidden><input id="confirm-historical-brackets" type="checkbox"> I authorise unpublishing the listed historical brackets and their profile honours.</label>
               <button class="button button-secondary" id="preview-conflict-resolution" type="button">Preview this resolution</button>
             </div>
             <button class="button button-primary" id="commit-correction" type="button">Apply correction</button>
@@ -330,6 +331,7 @@
               <legend>Format rules</legend>
               <label class="check-field"><input name="scorecard" type="checkbox" aria-describedby="event-scorecard-help"> Public scorecard</label>
               <label class="check-field"><input name="elo_eligible" type="checkbox"> Count results toward Elo</label>
+              <label class="check-field"><input name="world_championship" type="checkbox"> World Championship</label>
               <p id="event-scorecard-help" class="muted"></p>
               <label class="form-field">Match format or scoring instructions
                 <textarea name="match_rules" maxlength="320" rows="3" placeholder="For example, full match and record rounds and slaps"></textarea>
@@ -366,7 +368,7 @@
           </div>
         </form>
         <section id="competition-controls" class="entry-section" aria-labelledby="competition-controls-title" hidden>
-          <h3 id="competition-controls-title">Manage fixtures and withdrawals</h3>
+          <h3 id="competition-controls-title">Manage fixtures, ties and withdrawals</h3>
           <div id="competition-admin-list" class="admin-list"></div>
           <p class="muted">Use the reason entered above for fixture and withdrawal changes.</p>
         </section>

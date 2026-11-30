@@ -1,15 +1,16 @@
-function fetchRatings(limit) {
-  return window.Slaps.get("ratings", limit == null ? {} : { limit });
+function fetchRatings(limit, action) {
+  return window.Slaps.get(action, limit == null ? {} : { limit });
 }
 
-function renderRatings(containerId, ratings) {
+function renderRatings(containerId, ratings, action) {
   if (!Array.isArray(ratings)) throw new Error("The rankings response is invalid.");
   const container = document.getElementById(containerId);
   container.replaceChildren();
   if (!ratings.length) {
     const message = document.createElement("p");
     message.className = "muted";
-    message.textContent = "No players currently qualify for the rankings.";
+    message.textContent = action === "rookie_rankings" ? "No players currently qualify for the Rookie leaderboard." :
+      "No players currently qualify for the rankings.";
     container.append(message);
     return;
   }
@@ -95,7 +96,7 @@ function renderRatings(containerId, ratings) {
   container.append(wrapper);
 }
 
-async function loadRankings(containerId, limit) {
+async function loadRankings(containerId, limit, action = "ratings") {
   const container = document.getElementById(containerId);
   if (!container) return;
   const status = document.createElement("p");
@@ -104,14 +105,14 @@ async function loadRankings(containerId, limit) {
   status.textContent = "Loading rankings…";
   container.replaceChildren(status);
   try {
-    renderRatings(containerId, await fetchRatings(limit));
+    renderRatings(containerId, await fetchRatings(limit, action), action);
   } catch {
     status.textContent = "The rankings could not be loaded.";
     const button = document.createElement("button");
     button.type = "button";
     button.className = "button button-secondary";
     button.textContent = "Retry rankings";
-    button.addEventListener("click", () => loadRankings(containerId, limit), { once: true });
+    button.addEventListener("click", () => loadRankings(containerId, limit, action), { once: true });
     container.replaceChildren(status, button);
   }
 }

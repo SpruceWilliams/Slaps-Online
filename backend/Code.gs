@@ -145,7 +145,7 @@ function slapsLocked_(run) {
 function slapsCache_(settings, today) {
   const prefix = 'slaps:' + slapsHash_(settings.id).slice(0, 20) + ':' + today + ':';
   const cache = CacheService.getScriptCache();
-  const actions = ['ratings', 'events', 'recent_matches'];
+  const actions = ['ratings', 'rookie_rankings', 'events', 'recent_matches'];
   return { key: action => actions.includes(action) ? prefix + action : null, cache,
     invalidate: () => cache.removeAll(actions.map(action => prefix + action)) };
 }

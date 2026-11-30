@@ -129,8 +129,8 @@ test("the next result uses the saved checkpoint and keeps the complete legacy le
   const probability = 1 / (1 + 10 ** ((933 - 1249) / 400));
   assert.equal(receipt.elo_applied, true);
   assert.equal(receipt.match_id, 17);
-  assert.equal(state().ratings[a.id].elo, Math.round(1249 + (8 / 2) * (1 - probability)));
-  assert.equal(state().ratings[b.id].elo, Math.round(933 - 64 * (1 - probability)));
+  assert.equal(state().ratings[a.id].elo, Math.round(1249 + 16 * (1 - probability)));
+  assert.equal(state().ratings[b.id].elo, Math.round(933 - 32 * (1 - probability)));
   assert.equal(state().ratings[a.id].games_played, 37);
   assert.equal(state().ratings[b.id].games_played, 6);
   assert.equal(JSON.stringify(state().matches.slice(0, -1)), before);

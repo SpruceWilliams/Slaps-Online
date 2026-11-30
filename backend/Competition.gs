@@ -63,7 +63,7 @@ function slapsCompetitionView(event, rows, players, today) {
     return item;
   }
 
-  function leagueTable(ids, groupFixtures) {
+  function leagueTable(ids, groupFixtures, groupName, settled) {
     const standings = ids.map(id => ({ id, name: names.get(id), played: 0, wins: 0, losses: 0,
       points: 0, rounds_for: 0, rounds_against: 0, slaps_for: 0, slaps_against: 0,
       withdrawn: withdrawn.has(id) || lateWithdrawn.has(id), qualified: false }));
@@ -111,12 +111,40 @@ function slapsCompetitionView(event, rows, players, today) {
         return [...buckets].sort((a, b) => b[0] - a[0]).map(entry => entry[1]);
       });
     }
+    const seeding_ties = [];
+    const tieResolutions = (event.tie_resolutions || []).filter(resolution => resolution.group === groupName);
+    const ranked = [];
+    const limit = event.format === 'round_robin' ? 1 : qualifyCount;
     let rank = 1;
+    let eligibleBefore = 0;
     for (const cohort of cohorts) {
-      for (const row of cohort) row.rank = rank;
+      const eligible = event.format === 'round_robin' ? cohort : cohort.filter(row => !withdrawn.has(row.id));
+      const eligibleIds = new Set(eligible.map(row => row.id));
+      const affectsSeeding = settled && eligible.length > 1 && eligibleBefore < limit;
+      const decision = affectsSeeding && tieResolutions.find(resolution =>
+        Array.isArray(resolution.player_ids) && resolution.player_ids.length === eligibleIds.size &&
+        new Set(resolution.player_ids).size === eligibleIds.size && resolution.player_ids.every(id => eligibleIds.has(id)));
+      if (decision) {
+        for (const [offset, id] of decision.player_ids.entries()) {
+          const row = positions.get(id);
+          row.rank = rank + offset;
+          ranked.push(row);
+        }
+        for (const row of cohort.filter(row => !eligibleIds.has(row.id))) {
+          row.rank = rank + eligibleIds.size;
+          ranked.push(row);
+        }
+      } else {
+        if (affectsSeeding) seeding_ties.push({ rank, player_ids: [...eligibleIds] });
+        for (const row of cohort) {
+          row.rank = rank;
+          ranked.push(row);
+        }
+      }
+      eligibleBefore += eligible.length;
       rank += cohort.length;
     }
-    return cohorts.flat();
+    return { standings: ranked, seeding_ties };
   }
 
   let seeds = participantIds.map(id => withdrawn.has(id) ? null : id);
@@ -138,7 +166,8 @@ function slapsCompetitionView(event, rows, players, today) {
       }
     }
     for (const { ids, games, name } of groupPlans) {
-      groups.push({ name, complete: !upcoming && ids.length > 0 && games.every(complete), standings: leagueTable(ids, games) });
+      const settled = !upcoming && ids.length > 0 && games.every(complete);
+      groups.push({ name, complete: settled, ...leagueTable(ids, games, name, settled) });
     }
     if (event.format === 'groups_knockout') {
       const slots = groups.map(group => {

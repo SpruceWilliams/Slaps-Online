@@ -103,6 +103,48 @@ test("production-rate public results immediately and only once", () => {
   assert.equal(f.service.get("player_profile", { player: a.id }).elo, 1016);
 });
 
+test("Elo drops K after 5, 32 and 64 completed matches and applies BRA independently", () => {
+  const cases = [
+    [0, 0, 16, -16], [4, 4, 16, -16], [5, 4, 8, -32], [4, 5, 32, -8],
+    [5, 5, 16, -16], [31, 5, 16, -16], [32, 5, 8, -16], [63, 5, 8, -16], [64, 5, 4, -16],
+    [5, 31, 16, -16], [5, 32, 16, -8], [5, 63, 16, -8], [5, 64, 16, -4]
+  ];
+  for (const [firstGames, secondGames, firstChange, secondChange] of cases) {
+    const state = context.createSlapsState();
+    state.players = [{ id: "a", name: "Player A" }, { id: "b", name: "Player B" }];
+    state.baseline = { verified: true, through: dayBefore(1), ratings: {
+      a: { elo: 1000, games_played: firstGames, form5: "" },
+      b: { elo: 1000, games_played: secondGames, form5: "" }
+    } };
+    state.matches = [{ match_id: 1, date: today, player1_id: "a", player2_id: "b", winner_id: "a", elo_applied: true }];
+    context.slapsReplayRatings(state);
+    assert.equal(state.matches[0].p1_elo_delta, firstChange, `P1 with ${firstGames} versus ${secondGames}`);
+    assert.equal(state.matches[0].p2_elo_delta, secondChange, `P2 with ${secondGames} versus ${firstGames}`);
+    assert.equal(state.ratings.a.games_played, firstGames + 1);
+    assert.equal(state.ratings.b.games_played, secondGames + 1);
+  }
+});
+
+test("rookie rankings show active rated players before their fifth match and exclude archived profiles", () => {
+  const f = fixture();
+  const [a, b, inactive, archived, newcomer] = ["Amara", "Ellis", "Dana", "Rory", "Ayo"].map(name => f.player(name));
+  f.rated(inactive, archived, dayBefore(270));
+  f.rated(archived, newcomer, dayBefore(1));
+  f.post("admin_archive_player", { session: f.session, player_id: archived.id, archived: true, reason: "Archive test profile" });
+  for (let round = 0; round < 4; round++) f.rated(a, b, today);
+  const rookies = () => f.service.get("rookie_rankings");
+  assert.equal(rookies().some(row => row.player_id === archived.id || row.player_id === inactive.id), false);
+  assert.ok(rookies().some(row => row.player_id === a.id && row.games_played === 4 && !Object.hasOwn(row, "rank")));
+  assert.equal(f.service.get("rookie_rankings", { limit: 1 }).length, 1);
+  assert.equal(f.service.get("ratings").length, 0);
+  f.post("submit_match", f.draft(inactive, newcomer));
+  assert.ok(rookies().some(row => row.player_id === inactive.id));
+  f.rated(a, b, today);
+  assert.equal(rookies().some(row => row.player_id === a.id || row.player_id === b.id), false);
+  assert.ok(f.service.get("ratings").every(row => row.games_played === 5));
+  assert.equal(f.service.get("ratings").length, 2);
+});
+
 test("daily history ends with the last rated result of each day", () => {
   const f = fixture();
   const a = f.player("Amara Bell"), b = f.player("Ayo Mensah");
@@ -213,6 +255,19 @@ test("an archived tournament uses its existing matches for playoffs and player h
   assert.equal(honour(d), undefined);
   assert.deepEqual(f.snapshot().matches, existingMatches);
   assert.deepEqual(f.snapshot().ratings, existingRatings);
+
+  const edits = { session: f.session, match_id: semi1, reason: "Correct the historical semi-final winner",
+    changes: { winner_side: 2 } };
+  const safe = f.post("admin_preview_match", { ...edits, changes: { player1_games: 4 } });
+  assert.equal(safe.historical_brackets_affected.length, 0);
+  const preview = f.post("admin_preview_match", edits);
+  assert.equal(preview.historical_brackets_affected[0].id, row.id);
+  assert.equal(f.service.post("admin_commit_match", { ...edits, revision: preview.revision }).code, "historical_bracket_conflict");
+  assert.ok(get());
+  f.post("admin_commit_match", { ...edits, revision: preview.revision, resolve_historical_brackets: true });
+  assert.equal(get(), null);
+  assert.equal(honour(a), undefined);
+  assert.equal(f.post("admin_state", { session: f.session }).historical_brackets.length, 1);
 });
 
 test("renaming an imported competition preserves its links, results and ratings", () => {
@@ -410,6 +465,35 @@ function competition(f, names, settings = {}) {
   return { id, view, result, players };
 }
 
+test("a completed managed tournament awards a podium and only explicitly marked winners are World Champion", () => {
+  const f = fixture();
+  const cup = competition(f, "ABCD", { format: "knockout", scorecard: true, world_championship: true });
+  const honour = name => f.service.get("player_profile", { id: cup.players[name].id }).honours[0];
+  assert.equal(cup.view().world_championship, true);
+  for (const game of cup.view().fixtures.filter(item => item.stage === "semi_final")) {
+    f.post("submit_match", cup.result(game, game.player1));
+  }
+  const final = cup.view().fixtures.find(item => item.stage === "final");
+  f.post("submit_match", cup.result(final, final.player1));
+  assert.equal(honour(final.player1), undefined);
+  const bronze = cup.view().fixtures.find(item => item.stage === "third_place");
+  f.post("submit_match", cup.result(bronze, bronze.player1));
+  assert.equal(cup.view().status, "completed");
+  assert.equal(honour(final.player1).title, "World Champion");
+  assert.equal(honour(final.player2).place, 2);
+  assert.equal(honour(bronze.player1).place, 3);
+  assert.equal(honour(bronze.player2), undefined);
+  f.post("admin_save_event", { session: f.session, event_id: cup.id, name: "Fixture Test", date: today,
+    reason: "Correct the competition designation", world_championship: false });
+  assert.equal(honour(final.player1).title, "Winner");
+
+  const other = fixture();
+  const bye = competition(other, "EF", { format: "knockout", scorecard: true, world_championship: true, third_place: false });
+  other.post("admin_withdraw_player", { session: other.session, event_id: bye.id, player_id: bye.players.F.id,
+    withdrawn: true, reason: "One entrant withdrew before play" });
+  assert.equal(other.service.get("player_profile", { id: bye.players.E.id }).honours.length, 0);
+});
+
 test("the championship workbook's standings and all four knockout results are reproduced", () => {
   const f = fixture();
   const cup = competition(f, "ABCDEFG");
@@ -490,6 +574,34 @@ test("group ties leave seeds undecided, and the playoff handles a bye", () => {
   other.post("admin_withdraw_player", { session: other.session, event_id: knockout.id,
     player_id: ready.player2_id, withdrawn: true, reason: "Player withdrawal" });
   assert.equal(knockout.view().fixtures.find(game => game.id === ready.id).status, "bye");
+});
+
+test("an organiser can resolve an exact seeding tie without changing recorded results", () => {
+  const f = fixture();
+  const cup = competition(f, "ABC", { qualify_per_group: 2 });
+  const groupMatches = cup.view().fixtures.filter(game => game.phase === "group");
+  for (const [index, game] of groupMatches.entries()) {
+    f.post("submit_match", cup.result(game, ["A", "C", "B"][index], 1, 1));
+  }
+  const group = cup.view().groups[0];
+  const { A, B, C } = cup.players;
+  assert.deepEqual(Array.from(group.seeding_ties[0].player_ids), [A.id, B.id, C.id]);
+  assert.equal(group.seeding_ties[0].rank, 1);
+  assert.equal(cup.view().fixtures.find(game => game.stage === "final").status, "waiting");
+
+  const action = "admin_resolve_group_tie";
+  const order = { event_id: cup.id, group: group.name, player_ids: [C.id, B.id, A.id], reason: "Recorded playoff order" };
+  assert.equal(f.service.post(action, order).code, "unauthorised");
+  assert.equal(f.service.post(action, { ...order, session: f.session, player_ids: [C.id, B.id, B.id] }).success, false);
+  const before = JSON.stringify(f.snapshot().matches);
+  f.post(action, { ...order, session: f.session });
+  assert.deepEqual(Array.from(cup.view().groups[0].standings, row => [row.id, row.rank]), [[C.id, 1], [B.id, 2], [A.id, 3]]);
+  assert.equal(cup.view().groups[0].seeding_ties.length, 0);
+  const final = cup.view().fixtures.find(game => game.stage === "final");
+  assert.equal(final.status, "ready");
+  assert.deepEqual([final.player1_id, final.player2_id], [C.id, B.id]);
+  assert.equal(JSON.stringify(f.snapshot().matches), before);
+  assert.equal(f.snapshot().audit.at(-1).action, action);
 });
 
 test("a rated fixture waits for verification and updates Elo and standings once", () => {
@@ -643,6 +755,7 @@ test("the scheduled scorecard opens on the tournament date and immediately rates
   assert.equal(firstFixture.status, "scheduled");
   assert.equal(f.service.get("events").upcoming[0].id, id);
   assert.equal(f.service.get("events").upcoming[0].has_league_scorecard, true);
+  assert.equal(f.service.get("events").upcoming[0].registration_open, true);
   const draft = f.draft(a, b, { match_type: "tournament", event_id: id, fixture_id: firstFixture.id, referee: "Cup referee" });
   assert.equal(f.service.post("submit_match", draft).code, "fixture_not_open");
 
@@ -652,6 +765,8 @@ test("the scheduled scorecard opens on the tournament date and immediately rates
   assert.equal(view().status, "in_progress");
   assert.equal(view().as_of, scheduled);
   assert.equal(f.service.get("events").in_progress[0].id, id);
+  assert.equal(f.service.get("events").in_progress[0].registration_open, false);
+  assert.equal(f.service.post("tournament_apply", { event_id: id, name: "Late applicant" }).success, false);
   assert.equal(view().fixtures.find(game => game.id === firstFixture.id).status, "ready");
   assert.equal(f.service.post("submit_match", { ...result, date: today }).code, "fixture_not_open");
   assert.equal(f.service.post("submit_match", { ...result, referee: "" }).code, "invalid_request");

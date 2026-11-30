@@ -4,12 +4,16 @@ const SLAPS_MIN_RATED_MATCHES = 5;
 const SLAPS_INACTIVITY_DAYS = 270;
 const SLAPS_DAY_MS = 86400000;
 
+function slapsInactiveSince(lastPlayed, day) {
+  return !!lastPlayed && Date.parse(day + 'T00:00:00Z') -
+    Date.parse(lastPlayed + 'T00:00:00Z') >= SLAPS_INACTIVITY_DAYS * SLAPS_DAY_MS;
+}
+
 function slapsLeaderboardStatus(player, rating, last, day) {
   if (player.archived) return 'archived';
   if (rating?.elo == null) return 'unrated';
   if (rating.games_played < SLAPS_MIN_RATED_MATCHES) return 'unranked';
-  if (rating.games_played <= 15 && last && Date.parse(day + 'T00:00:00Z') -
-      Date.parse(last + 'T00:00:00Z') >= SLAPS_INACTIVITY_DAYS * SLAPS_DAY_MS) return 'inactive';
+  if (rating.games_played <= 15 && slapsInactiveSince(last, day)) return 'inactive';
   return 'ranked';
 }
 
@@ -73,10 +77,10 @@ function slapsMatchesInRatingOrder(state) {
 
 function slapsReplayRatings(state) {
   const ratings = JSON.parse(JSON.stringify(state.baseline.ratings));
-  function k(games) {
-    if (games <= 5) return 64;
-    if (games <= 15) return 32;
-    if (games <= 30) return 16;
+  function k(completed) {
+    if (completed < 5) return 64;
+    if (completed < 32) return 32;
+    if (completed < 64) return 16;
     return 8;
   }
   for (const row of slapsMatchesInRatingOrder(state)) {
@@ -92,8 +96,8 @@ function slapsReplayRatings(state) {
     const b = ratings[p2.id];
     const isA = winner.id === p1.id;
     const expected = 1 / (1 + Math.pow(10, (b.elo - a.elo) / 400));
-    const nextA = Math.round(a.elo + k(a.games_played) / (b.games_played < 6 ? 2 : 1) * (Number(isA) - expected));
-    const nextB = Math.round(b.elo + k(b.games_played) / (a.games_played < 6 ? 2 : 1) * (Number(!isA) - (1 - expected)));
+    const nextA = Math.round(a.elo + k(a.games_played) / (b.games_played < 5 ? 2 : 1) * (Number(isA) - expected));
+    const nextB = Math.round(b.elo + k(b.games_played) / (a.games_played < 5 ? 2 : 1) * (Number(!isA) - (1 - expected)));
     Object.assign(row, { p1_elo_before: a.elo, p2_elo_before: b.elo, p1_elo_after: nextA,
       p2_elo_after: nextB, p1_elo_delta: nextA - a.elo, p2_elo_delta: nextB - b.elo });
     Object.assign(a, { elo: nextA, games_played: a.games_played + 1, form5: ((isA ? 'W' : 'L') + (a.form5 || '')).slice(0, 5) });
@@ -323,13 +327,22 @@ function createSlapsService(store, clock) {
     });
   }
 
+  function rankingRows(state, players) {
+    return players.sort(slapsRankOrder).map(player => ({ player_id: player.id, player_name: player.name, elo: player.elo,
+      games_played: player.games_played, flag: player.nationality,
+      form5: state.ratings[player.id].form5 || '', inactive: player.inactive }));
+  }
+
   function rankings(state, includeInactive) {
-    return directory(state).filter(player => player.ranked || (includeInactive && player.inactive &&
-      player.rating_source === 'current'))
-      .sort(slapsRankOrder)
-      .map(player => ({ player_id: player.id, player_name: player.name, elo: player.elo,
-        games_played: player.games_played, flag: player.nationality,
-        form5: state.ratings[player.id].form5 || '', inactive: player.inactive }));
+    return rankingRows(state, directory(state).filter(player => player.ranked ||
+      (includeInactive && player.inactive && player.rating_source === 'current')));
+  }
+
+  function rookieRankings(state) {
+    const today = clock.today();
+    return rankingRows(state, directory(state).filter(player => player.rating_source === 'current' &&
+      player.games_played >= 1 && player.games_played < SLAPS_MIN_RATED_MATCHES && player.last_played &&
+      !slapsInactiveSince(player.last_played, today)));
   }
 
   function matchStageEditable(row, event) {
@@ -373,12 +386,19 @@ function createSlapsService(store, clock) {
     return view;
   }
 
-  function eventView(state, event) {
+  function registrationOpen(state, event, status) {
+    const today = clock.today();
+    return !!event && !event.history_only && event.date >= today && (!event.scorecard || event.date > today) &&
+      (!event.format || (status ?? structure(event, state).status) === 'scheduled');
+  }
+
+  function eventView(state, event, status) {
     const approved = state.applications.filter(application => application.event_id === event.id &&
       application.status === 'approved' && !findPlayer(state, application.player_id || application.name)?.archived)
       .map(application => ({ name: findPlayer(state, application.player_id || application.name)?.name || application.name }));
     const unique = [...new Map(approved.map(entry => [normalizedName(entry.name), entry])).values()];
     return { id: event.id, name: event.name, date: event.date, approved: unique,
+      registration_open: registrationOpen(state, event, status), world_championship: event.world_championship === true,
       has_league_scorecard: event.scorecard === true && ['round_robin', 'groups_knockout'].includes(event.format) };
   }
 
@@ -462,13 +482,29 @@ function createSlapsService(store, clock) {
 
   function playerHonours(state, playerId) {
     const honours = [];
+    const award = (event, day, place, worldChampionship) => {
+      const title = worldChampionship && place === 1 ? 'World Champion' : ['Winner', 'Runner-up', 'Third place'][place - 1];
+      honours.push({ event_id: event.id, event_name: event.name, date: day,
+        place, world_championship: worldChampionship, title });
+    };
     for (const { event, bracket } of publishedHistoricalBrackets(state)) {
       const placement = bracket.placements.find(row => row.player_id === playerId);
-      if (!placement) continue;
-      const title = bracket.world_championship && placement.place === 1 ? 'World Champion' :
-        ['Winner', 'Runner-up', 'Third place'][placement.place - 1];
-      honours.push({ event_id: event.id, event_name: event.name, date: historicalMatchDay(bracket.final),
-        place: placement.place, world_championship: bracket.world_championship, title });
+      if (placement) award(event, historicalMatchDay(bracket.final), placement.place, bracket.world_championship === true);
+    }
+    for (const event of state.events) {
+      if (!event.format || !competitionRoster(state, event).participant_ids.includes(playerId)) continue;
+      const result = structure(event, state);
+      if (result.status !== 'completed' || !result.winner) continue;
+      const standing = result.final_standings.find(row => row.id === playerId);
+      const place = standing?.rank;
+      if (![1, 2, 3].includes(place) || result.final_standings.some(row => row.rank === place && row.id !== playerId)) continue;
+      const played = result.fixtures.filter(fixture => fixture.status === 'complete' && fixture.result && accepted(fixture.result));
+      const recordedPlayers = new Set(played.flatMap(fixture => [fixture.player1_id, fixture.player2_id]));
+      if (!recordedPlayers.has(playerId) || !recordedPlayers.has(result.winner.id)) continue;
+      if (event.format !== 'round_robin' && (!played.some(fixture => fixture.stage === 'final') ||
+          (place === 3 && !played.some(fixture => fixture.stage === 'third_place' && fixture.winner_id === playerId)))) continue;
+      const completed = played.map(fixture => historicalMatchDay(fixture.result)).sort().pop();
+      if (completed) award(event, completed, place, event.world_championship === true);
     }
     return honours.sort((a, b) => b.date.localeCompare(a.date) || a.event_name.localeCompare(b.event_name));
   }
@@ -491,10 +527,10 @@ function createSlapsService(store, clock) {
     }
     const statuses = new Map(state.events.filter(event => event.format).map(event => [event.id, structure(event, state).status]));
     const in_progress = state.events.filter(event => statuses.get(event.id) === 'in_progress')
-      .map(event => eventView(state, event));
+      .map(event => eventView(state, event, statuses.get(event.id)));
     const upcoming = state.events.filter(event => !event.history_only && (event.scorecard || event.date >= clock.today()) &&
       (!statuses.has(event.id) || statuses.get(event.id) === 'scheduled'))
-      .sort((a, b) => a.date.localeCompare(b.date)).map(event => eventView(state, event));
+      .sort((a, b) => a.date.localeCompare(b.date)).map(event => eventView(state, event, statuses.get(event.id)));
     const currentIds = new Set([...upcoming, ...in_progress].map(event => event.id));
     for (const event of state.events.filter(event => event.format && !currentIds.has(event.id))) {
       if (!matchesByEvent.has(event.id)) matchesByEvent.set(event.id, {
@@ -532,6 +568,7 @@ function createSlapsService(store, clock) {
   function get(action, query = {}) {
     const state = store.read();
     if (action === 'ratings') return bounded(rankings(state, query.includeInactive === '1' || query.includeInactive === true), query.limit);
+    if (action === 'rookie_rankings') return bounded(rookieRankings(state), query.limit);
     if (action === 'players') return directory(state).map(player => player.name);
     if (action === 'player_directory' || action === 'player_profile') {
       const selected = query.player || query.id || query.name;
@@ -556,13 +593,14 @@ function createSlapsService(store, clock) {
     if (action === 'competition') {
       const event = findCompetition(state, query.id || query.name || query.competition);
       if (!event) return null;
-      const base = { ...eventView(state, event), managed: !!event.format, location: event.location || '' };
-      if (!event.format) {
+      const result = event.format ? structure(event, state) : null;
+      const base = { ...eventView(state, event, result?.status), managed: !!event.format, location: event.location || '' };
+      if (!result) {
         const config = state.historical_brackets?.find(item => item.competition === event.id);
         const bracket = historicalBracket(state, event, config);
-        return { ...base, ...(bracket ? { format: bracket.format } : {}), historical_bracket: bracket };
+        return { ...base, ...(bracket ? { format: bracket.format, world_championship: bracket.world_championship === true } : {}),
+          historical_bracket: bracket };
       }
-      const result = structure(event, state);
       for (const fixture of result.fixtures) {
         fixture.result = fixture.result && accepted(fixture.result) && fixture.status === 'complete' ?
           matchView(state, fixture.result) : null;
@@ -1050,6 +1088,10 @@ function createSlapsService(store, clock) {
         event.group_members = event.group_members.map(group => targetSeated ?
           group.filter(id => id !== source.id) : group.map(canonicalId));
       }
+      if (event.tie_resolutions) {
+        event.tie_resolutions = event.tie_resolutions.map(item => ({ ...item, player_ids: item.player_ids.map(canonicalId) }))
+          .filter(item => new Set(item.player_ids).size === item.player_ids.length);
+      }
     }
 
     for (const application of applications) application.player_id = target.id;
@@ -1206,9 +1248,8 @@ function createSlapsService(store, clock) {
     }
     const original = copy(state);
     const before = matchView(state, existing, true);
-    const historical_brackets_affected = removing ? publishedHistoricalBrackets(state)
-      .filter(({ bracket }) => bracket.excluded_match_ids.includes(Number(existing.match_id)))
-      .map(({ event }) => ({ name: event.name, id: event.id })) : [];
+    const previouslyPublished = publishedHistoricalBrackets(state)
+      .filter(({ bracket }) => bracket.excluded_match_ids.includes(Number(existing.match_id)));
     const next = removing ? { ...existing, status: 'void' } : candidateMatch(state, edits, existing);
     next.match_id = existing.match_id;
     let affectsRating = rated(existing) !== rated(next) || (rated(existing) &&
@@ -1243,6 +1284,9 @@ function createSlapsService(store, clock) {
       verifyRatingHistory(original, existing, next);
       replay(state);
     }
+    const historical_brackets_affected = previouslyPublished.filter(({ event }) => !historicalBracket(state, event,
+      state.historical_brackets.find(config => config.competition === event.id)))
+      .map(({ event }) => ({ id: event.id, name: event.name }));
 
     const snapshotChanges = state.matches.filter(row => {
       const previous = previousMatches.get(row.match_id);
@@ -1265,7 +1309,8 @@ function createSlapsService(store, clock) {
       if (previous !== nextRating) ratings.push({ id, name: findPlayer(state, id)?.name || id, previous, next: nextRating });
     }
     const match = matchView(state, next, true);
-    const revision = state.revision + ':' + clock.hash(JSON.stringify({ match, reason, voided: voided.map(row => row.match_id) }));
+    const revision = state.revision + ':' + clock.hash(JSON.stringify({ match, reason, voided: voided.map(row => row.match_id),
+      historical_brackets_affected }));
     return { existing, match, reason, revision, changes, ratings, snapshots, conflicts, voided, needsResolution,
       removing, historical_brackets_affected };
   }
@@ -1279,6 +1324,9 @@ function createSlapsService(store, clock) {
     const startingSchedule = !event?.format;
     const scorecard = (value('scorecard') ?? startingSchedule) === true;
     const eloEligible = (value('elo_eligible') ?? startingSchedule) === true;
+    if (owns(data, 'world_championship') && typeof data.world_championship !== 'boolean') {
+      reject('Choose whether this is a world championship.');
+    }
     const include_approved = scorecard && value('include_approved') === true;
     const canAddEntrants = include_approved && !event?.roster_locked;
     const meetings_per_pair = format === 'knockout' ? 1 : Number(value('meetings_per_pair') ?? 1);
@@ -1311,7 +1359,7 @@ function createSlapsService(store, clock) {
     return { format, location, group_count, qualify_per_group, participant_ids, win_points, loss_points,
       scorecard, include_approved, meetings_per_pair, seed_pairs,
       tiebreak, match_rules: cleanText(value('match_rules'), 'match rules', 320),
-      elo_eligible: eloEligible, third_place: value('third_place') === true,
+      elo_eligible: eloEligible, third_place: value('third_place') === true, world_championship: value('world_championship') === true,
       withdrawn_ids: (event?.withdrawn_ids || []).filter(id => participant_ids.includes(id)),
       late_withdrawn_ids: (event?.late_withdrawn_ids || []).filter(id => participant_ids.includes(id)),
       cancelled_fixture_ids: event?.cancelled_fixture_ids || [] };
@@ -1351,12 +1399,15 @@ function createSlapsService(store, clock) {
       if (action === 'admin_commit_match') {
         if (needsResolution) reject('Review the conflicting results before applying this correction.', 'fixture_conflict');
         if (revision !== data.revision) reject('The ledger or correction changed. Preview it again before saving.', 'stale_preview');
+        if (!removing && historical_brackets_affected.length && data.resolve_historical_brackets !== true) {
+          reject('Confirm that this change will unpublish the affected historical bracket.', 'historical_bracket_conflict');
+        }
         audit(state, identity, removing ? 'admin_delete_result' : action, reason, existing,
-          { match, snapshots, ratings, voided, ...(removing ? { historical_brackets_affected } : {}) });
+          { match, snapshots, ratings, voided, ...(historical_brackets_affected.length ? { historical_brackets_affected } : {}) });
         persist(state);
       }
       return { success: true, match, revision, changes, ratings, competition_conflicts: conflicts,
-        ...(removing ? { removing, historical_brackets_affected } : {}) };
+        ...(removing ? { removing } : {}), historical_brackets_affected };
     }
 
     const reason = cleanText(data.reason, 'reason for change', 240, true);
@@ -1409,6 +1460,23 @@ function createSlapsService(store, clock) {
         state.events.push(after);
       }
       guardSchedule(state, after);
+    } else if (action === 'admin_resolve_group_tie') {
+      const event = findEvent(state, data.event_id);
+      if (!event?.format || event.format === 'knockout') reject('Choose a competition with a league.', 'not_found');
+      const group = structure(event, state).groups.find(item => item.name === data.group);
+      const order = Array.isArray(data.player_ids) ? data.player_ids : [];
+      const cohort = group?.seeding_ties?.find(tie => tie.player_ids.length === order.length &&
+        tie.player_ids.every(id => order.includes(id)));
+      if (!cohort || order.length < 2 || new Set(order).size !== order.length) {
+        reject('Choose an order for every player in an unresolved tie.', 'fixture_conflict');
+      }
+      before = copy(event);
+      const prior = event.tie_resolutions || [];
+      event.tie_resolutions = prior.filter(item => item.group !== group.name || item.player_ids.length !== order.length ||
+        !item.player_ids.every(id => order.includes(id)));
+      event.tie_resolutions.push({ group: group.name, player_ids: [...order] });
+      guardSchedule(state, event);
+      after = event;
     } else if (action === 'admin_manage_fixture' || action === 'admin_withdraw_player') {
       const event = findEvent(state, data.event_id);
       if (!event?.format) reject('Choose a scheduled competition.', 'not_found');
@@ -1474,8 +1542,7 @@ function createSlapsService(store, clock) {
       }
       if (action === 'tournament_apply') {
         const event = findEvent(state, data.event_id);
-        if (!event || event.history_only || event.date < clock.today() || (event.scorecard && event.date === clock.today()) ||
-            (event.format && structure(event, state).status !== 'scheduled')) reject('This event is not open for applications.');
+        if (!registrationOpen(state, event)) reject('This event is not open for applications.');
         const name = cleanText(data.name, 'applicant name', 80, true);
         const player = findPlayer(state, name);
         if (player?.archived) reject('This player is archived. Contact the event organiser.');

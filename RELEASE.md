@@ -23,7 +23,7 @@ git remote set-url origin https://github.com/SpruceWilliams/Slaps-Online.git
 
 Keep original match IDs, including their order when matches share a date. Preserve explicit rated flags and include scores, referee, competition and stage where available. Match the player names in the CSV to the recorded names, retain aliases for older links, and use two-letter country codes for nationalities. An optional `events` tab can supply event `name`, `date` and `location`. Review pending entries, unpublished applications and managed tournament settings with the original maintainer so they can arrange any separate transfer.
 
-Replay rebuilds Elo from the validated matches using the existing formula. Compare each player's rebuilt Elo with the published standings during rehearsal and agree on any differences before cutover. Corrected history can change Elo even when the number of imported rows agrees.
+Replay rebuilds Elo from the validated matches. The new formula starts each player at 1,000 and uses K of 64, 32, 16 and 8 after 0, 5, 32 and 64 completed rated matches respectively. Each player's K is halved when their opponent has completed fewer than five rated matches. Compare the rebuilt Elo with the old published standings during rehearsal and document material differences before cutover.
 
 ## Set up the Apps Script project
 
@@ -53,11 +53,9 @@ Replay rebuilds Elo from the validated matches using the existing formula. Compa
 4. Run **previewSlapsProductionImport** and inspect the execution log. Confirm the import mode, match and player counts, latest date and any warnings against the source. Copy that preview's confirmation to `SLAPS_IMPORT_CONFIRMATION` and run **importSlapsProduction**. The confirmation binds the import to the reviewed data. For the live import, complete the legacy-write cutoff and reconciliation below before running these functions.
 5. Deploy a **versioned web app** that executes as the deployer and allows **Anyone** access. Use the deployed URL ending in `/exec`. The app handles admin sign-in and reads or writes the private ledger through its deploying account. Keep spreadsheet IDs, verifier, import confirmation and source data private. The public repository needs only the `/exec` URL.
 
-### Use the existing ISF workbook
+### Keep the new ledger private
 
-If the owners choose to keep the shared ledger in the existing ISF workbook, rehearse on a copy first and use a separate Apps Script project for the shared deployment. Keep the workbook private because it will contain the new ledger, its audit and admin state. This option requires the workbook's original `matches` tab and a workbook separate from staging.
-
-After the legacy-write cutoff, copy the final reconciled match and player data into new tabs in the ISF workbook, for example `shared_import_matches` and `shared_import_players`. Set `SLAPS_LEGACY_MATCHES_TAB` and `SLAPS_LEGACY_PLAYERS_TAB` to those names. Set `SLAPS_PRODUCTION_IN_LEGACY_BOOK=true` and give `SLAPS_LEGACY_SPREADSHEET_ID` and `SLAPS_PRODUCTION_SPREADSHEET_ID` the same ISF workbook ID. The import creates `Slaps production state` as a separate tab, and the new deployment writes the shared ledger to that tab. Preserve the original match and ratings tabs for rollback.
+Use a separate restricted workbook for the shared ledger. The original ISF workbook allows anyone with its link to view it. The shared workbook holds registration requests, audit records and admin session state. Give editor access only to the maintainers and the account that runs the shared Apps Script deployment. Preserve the original match and ratings tabs for rollback.
 
 ## Cut over after the final rehearsal
 
@@ -70,7 +68,8 @@ After the legacy-write cutoff, copy the final reconciled match and player data i
    node tools/release.mjs configure 'https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec'
    ```
 
-5. Commit the public URL and open a pull request for `SpruceWilliams/Slaps-Online` using an account with repository write access. The maintainer merges to `main` when ready. Verify the GitHub Pages run deploys the intended commit, then check live rankings, match history, admin sign-in and the receipt for the first real result. [GitHub Pages publishing setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
+5. Before switching Pages, verify the versioned test endpoint from a browser. Sign in as admin, approve a test application, then submit a rated score from the public scorecard. Check the receipt, league standings, knockout progression, match history, Elo, and retry behaviour.
+6. Commit the public URL and open a pull request for `SpruceWilliams/Slaps-Online` using an account with repository write access. The maintainer merges to `main` when ready. Verify the GitHub Pages run deploys the intended commit, then check live rankings, match history, admin sign-in and the receipt for the first real result. [GitHub Pages publishing setup](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site)
 
 Keep periodic private copies of the shared ledger. In **Admin → Results → Edit → Delete result**, confirm the reason and the preview before deleting. Deleted records remain in the audit. The preview also shows affected ratings and played knockout results.
 

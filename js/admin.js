@@ -681,8 +681,7 @@
     updateParticipantCount();
   }
 
-  function managementAction(action, eventId, fields, message) {
-    const reason = field(eventForm, "reason");
+  function managementAction(action, eventId, fields, message, reason = field(eventForm, "reason")) {
     if (!reason.reportValidity()) return;
     void perform(async () => {
       await admin(action, { event_id: eventId, ...fields, reason: cleanText(reason.value) });
@@ -691,6 +690,46 @@
       reason.value = "";
       say(message, "success", true);
     });
+  }
+
+  function renderGroupTies(list, event, current) {
+    const names = new Map((current.participants || []).map(player => [String(player.id), player.name]));
+    for (const group of current.groups || []) {
+      for (const tie of group.seeding_ties || []) {
+        const form = appendText(list, "form", "", "entry-section");
+        form.method = "post";
+        appendText(form, "h4", "Resolve tie in " + group.name);
+        appendText(form, "p", "Place the tied players in the order agreed by the organiser.", "muted");
+        const choices = tie.player_ids.map(id => ({ id: String(id), name: names.get(String(id)) || playerName(id) || id }));
+        const grid = appendText(form, "div", "", "form-grid");
+        const selections = choices.map((_, index) => {
+          const position = tie.rank ? tie.rank + index : index + 1;
+          const label = appendText(grid, "label", "Position " + position, "form-field");
+          const select = appendText(label, "select", "");
+          select.required = true;
+          replaceOptions(select, choices, "Choose player");
+          return select;
+        });
+        const reasonLabel = appendText(form, "label", "Reason for the tie order", "form-field");
+        const reason = appendText(reasonLabel, "input", "");
+        reason.required = true;
+        reason.maxLength = 240;
+        const save = appendText(form, "button", "Save tie order", "button button-primary");
+        save.type = "submit";
+        form.addEventListener("submit", submission => {
+          submission.preventDefault();
+          const playerIds = selections.map(select => select.value);
+          const duplicate = playerIds.findIndex((id, index) => playerIds.indexOf(id) !== index);
+          if (duplicate >= 0) {
+            say("Select each tied player exactly once.", "error");
+            selections[duplicate].focus();
+            return;
+          }
+          managementAction("admin_resolve_group_tie", event.id, { group: group.name, player_ids: playerIds },
+            "Tie order saved.", reason);
+        });
+      }
+    }
   }
 
   async function renderCompetitionControls(event) {
@@ -704,6 +743,7 @@
       const current = await api.get("competition", { competition: event.id });
       if (session !== assignedSession || eventEdit !== event || eventForm.hidden) return;
       loading.remove();
+      renderGroupTies(list, event, current);
       appendText(list, "h4", "Participants");
       const withdrawn = new Set(current.withdrawn_ids || []);
       for (const player of current.participants || []) {
@@ -751,6 +791,7 @@
     field(eventForm, "loss_points").value = event?.loss_points ?? 0;
     field(eventForm, "match_rules").value = event?.match_rules || "";
     field(eventForm, "third_place").checked = Boolean(event?.third_place);
+    field(eventForm, "world_championship").checked = event?.world_championship === true;
     for (const key of ["elo_eligible", "scorecard", "include_approved"]) {
       field(eventForm, key).checked = event?.[key] ?? !event?.format;
     }
@@ -1197,10 +1238,16 @@
     const target = byId("preview-changes");
     target.replaceChildren();
     const conflicts = result.competition_conflicts || [];
-    const needsResolution = Boolean(conflicts.length && !payload.resolve_conflicts);
+    const historical = result.historical_brackets_affected || [];
+    const needsKnockoutResolution = Boolean(conflicts.length && !payload.resolve_conflicts);
+    const needsHistoricalResolution = Boolean(!removing && historical.length && !payload.resolve_historical_brackets);
+    const needsResolution = needsKnockoutResolution || needsHistoricalResolution;
     byId("preview-title").textContent = removing ? "Deletion preview" : "Correction preview";
     byId("conflict-resolution").hidden = !needsResolution;
+    byId("knockout-resolution").hidden = !needsKnockoutResolution;
+    byId("historical-resolution").hidden = !needsHistoricalResolution;
     byId("confirm-conflicts").checked = false;
+    byId("confirm-historical-brackets").checked = false;
     const commit = byId("commit-correction");
     commit.textContent = removing ? "Confirm deletion" : "Apply correction";
     commit.hidden = needsResolution;
@@ -1209,16 +1256,16 @@
       if (matchEdit?.match.fixture_id) {
         appendText(target, "p", "The saved fixture score will be removed. Tournament standings and fixture status will reflect the remaining results.");
       }
-      if (result.historical_brackets_affected?.length) {
-        appendText(target, "h5", "Affected historical brackets");
-        appendText(target, "p", "The listed brackets and their placements will be unpublished when the result is deleted.");
-        const list = appendText(target, "ul", "");
-        for (const event of result.historical_brackets_affected) appendText(list, "li", event.name || event.id);
-      }
+    }
+    if (historical.length) {
+      appendText(target, "h5", "Affected historical brackets");
+      appendText(target, "p", "Saving this change will unpublish the listed brackets and their profile honours.");
+      const list = appendText(target, "ul", "");
+      for (const event of historical) appendText(list, "li", event.name || event.id);
     }
     if (conflicts.length) {
       appendText(target, "h5", "Affected knockout results");
-      appendText(target, "p", needsResolution
+      appendText(target, "p", needsKnockoutResolution
         ? "This change affects already played knockout fixtures. Review the results before authorising a resolution."
         : "Applying this resolution will void the listed results, retain their audit records and update the affected ratings.");
       summary(target, ["Fixture", "Match", "Reason"], conflicts.map(item => [item.label, item.match_id, item.reason]));
@@ -1461,13 +1508,21 @@
     void perform(() => requestMatchPreview(payload));
   });
   byId("preview-conflict-resolution").addEventListener("click", () => {
-    if (!preview || preview.resolve_conflicts) return;
-    if (!byId("confirm-conflicts").checked) {
+    const knockout = !byId("knockout-resolution").hidden;
+    const historical = !byId("historical-resolution").hidden;
+    if (!preview || (!knockout && !historical)) return;
+    if (knockout && !byId("confirm-conflicts").checked) {
       say("Confirm which played results will be voided before previewing the resolution.", "error", true);
       return;
     }
+    if (historical && !byId("confirm-historical-brackets").checked) {
+      say("Confirm which historical brackets will be unpublished before previewing the resolution.", "error", true);
+      return;
+    }
     const { revision, ...fields } = preview;
-    void perform(() => requestMatchPreview({ ...fields, resolve_conflicts: true }));
+    if (knockout) fields.resolve_conflicts = true;
+    if (historical) fields.resolve_historical_brackets = true;
+    void perform(() => requestMatchPreview(fields));
   });
   byId("commit-correction").addEventListener("click", () => {
     if (!preview || byId("commit-correction").hidden) return;
@@ -1554,6 +1609,7 @@
     };
     const details = format ? {
       ...structure,
+      world_championship: field(eventForm, "world_championship").checked,
       win_points: format === "knockout" ? 1 : Number(field(eventForm, "win_points").value),
       loss_points: format === "knockout" ? 0 : Number(field(eventForm, "loss_points").value),
       tiebreak,
