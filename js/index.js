@@ -458,14 +458,23 @@
   }
 
   loadRankings("elo-top", 6);
-  const loadLowerSections = () => {
-    sectionLoader("matches-top", "recent matches", () => window.Slaps.get("recent_matches", { limit: 10 }), renderRecentMatches)();
-    sectionLoader("event-content", "events", () => window.Slaps.get("events"), renderEvents)();
-  };
-  if (window.requestIdleCallback) {
-    window.requestIdleCallback(loadLowerSections, { timeout: 200 });
+  const lowerSections = new Map([
+    [document.getElementById("matches-top"), sectionLoader("matches-top", "recent matches",
+      () => window.Slaps.get("recent_matches", { limit: 10 }), renderRecentMatches)],
+    [document.getElementById("event-content"), sectionLoader("event-content", "events",
+      () => window.Slaps.get("events"), renderEvents)]
+  ]);
+  if (window.IntersectionObserver) {
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        observer.unobserve(entry.target);
+        lowerSections.get(entry.target)();
+      }
+    }, { rootMargin: "200px" });
+    lowerSections.forEach((_, target) => observer.observe(target));
   } else {
-    setTimeout(loadLowerSections, 0);
+    lowerSections.forEach(load => load());
   }
 
   for (const resource of ["ratings", "matches"]) {

@@ -1,5 +1,15 @@
-window.createSlapsLegacyReads = function (read) {
+window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refresh = false } = {}) {
   const lists = new Map();
+  const cacheAge = 60000;
+  const cachePrefix = 'slaps-legacy-results-v2:' + endpoint + ':';
+  const publicFields = {
+    matches: ('match_id date player1 player2 winner player1_games player2_games player1_slaps player2_slaps ' +
+      'player1_yellow player1_red player2_yellow player2_red referee match_type competition_name stage elo_applied ' +
+      'p1_elo_before p2_elo_before p1_elo_after p2_elo_after p1_elo_delta p2_elo_delta').split(' '),
+    ratings: ['player_name', 'elo', 'games_played', 'flag', 'form5']
+  };
+  let matchSource;
+  let normalizedMatches;
   const text = value => typeof value === 'string' ? value.trim() : '';
   const key = value => text(value).normalize('NFC').toLowerCase().replace(/\s+/g, ' ');
   const number = value => (typeof value === 'number' || text(value)) && Number.isFinite(Number(value)) ? Number(value) : null;
@@ -9,15 +19,35 @@ window.createSlapsLegacyReads = function (read) {
   function rows(action) {
     const cached = lists.get(action);
     if (cached && cached.expires > Date.now()) return cached.promise;
-    const promise = Promise.resolve().then(() => read(action, {})).then(result => {
+    const storageKey = cachePrefix + action;
+    let saved;
+    if (!refresh) {
+      try { saved = JSON.parse(storage?.getItem(storageKey) || 'null'); }
+      catch { /* Storage may be unavailable in this browser. */ }
+    }
+    if (Array.isArray(saved?.rows) && saved.expires > Date.now() && saved.expires <= Date.now() + cacheAge) {
+      const entry = { promise: Promise.resolve(saved.rows), expires: saved.expires };
+      lists.set(action, entry);
+      return entry.promise;
+    }
+    const entry = { expires: Infinity };
+    entry.promise = Promise.resolve().then(() => read(action, {})).then(result => {
       if (!Array.isArray(result)) throw new Error('The public endpoint returned an unexpected response.');
-      return result;
+      const fields = publicFields[action];
+      const visible = fields ? result.map(row =>
+        Object.fromEntries(fields.map(field => [field, row[field]]))) : result;
+      entry.expires = Date.now() + cacheAge;
+      if (lists.get(action) === entry) {
+        try { storage?.setItem(storageKey, JSON.stringify({ rows: visible, expires: entry.expires })); }
+        catch { /* A failed cache write does not prevent reading the results. */ }
+      }
+      return visible;
     }).catch(error => {
-      if (lists.get(action)?.promise === promise) lists.delete(action);
+      if (lists.get(action) === entry) lists.delete(action);
       throw error;
     });
-    lists.set(action, { promise, expires: Date.now() + 15000 });
-    return promise;
+    lists.set(action, entry);
+    return entry.promise;
   }
 
   function day(value) {
@@ -61,24 +91,57 @@ window.createSlapsLegacyReads = function (read) {
   }
 
   async function matchRows() {
-    return (await rows('matches')).map(row => ({ ...row, date: day(row.date) || row.date,
-      player1: text(row.player1), player2: text(row.player2), winner: text(row.winner),
-      player1_id: text(row.player1), player2_id: text(row.player2), winner_id: text(row.winner),
-      event_id: competitionName(row.competition_name), elo_applied: rated(row) }));
+    const source = await rows('matches');
+    if (matchSource !== source) {
+      normalizedMatches = source.map(row => ({ ...row, date: day(row.date) || row.date,
+        player1: text(row.player1), player2: text(row.player2), winner: text(row.winner),
+        player1_id: text(row.player1), player2_id: text(row.player2), winner_id: text(row.winner),
+        event_id: competitionName(row.competition_name), elo_applied: rated(row) }));
+      matchSource = source;
+    }
+    return normalizedMatches;
   }
 
-  async function directory() {
-    const [matches, ratings, registered] = await Promise.all([matchRows(), latestRatings(), rows('players')]);
-    const names = new Set([...registered.map(text), ...ratings.map(row => row.player_name)].filter(Boolean));
-    const positions = new Map(ratings.map((row, index) => [row.player_name, { row, rank: index + 1 }]));
-    const recorded = new Map();
+  function activityDates(matches) {
     const dates = new Map();
     for (const row of matches) {
       const played = day(row.date);
+      for (const name of [row.player1, row.player2]) {
+        if (name && played > (dates.get(name) || '')) dates.set(name, played);
+      }
+    }
+    return dates;
+  }
+
+  function isInactive(games, lastPlayed) {
+    if (games < 5 || games > 15 || !lastPlayed) return false;
+    const now = new Date();
+    const cutoff = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() - 270);
+    return Date.parse(lastPlayed + 'T00:00:00Z') <= cutoff;
+  }
+
+  async function worldRankings(inactiveOnly) {
+    const [ratings, matches] = await Promise.all([latestRatings(), matchRows()]);
+    const dates = activityDates(matches);
+    return ratings.filter(row => isInactive(row.games_played, dates.get(row.player_name)) === inactiveOnly);
+  }
+
+  async function directory(includeRegistered = true) {
+    const [matches, ratings, registered] = await Promise.all([
+      matchRows(), latestRatings(), includeRegistered ? rows('players') : []
+    ]);
+    const names = new Set([...registered.map(text), ...ratings.map(row => row.player_name)].filter(Boolean));
+    const dates = activityDates(matches);
+    let rank = 0;
+    const positions = new Map(ratings.map(row => {
+      const inactive = isInactive(row.games_played, dates.get(row.player_name));
+      return [row.player_name, { row, inactive, rank: inactive ? null : ++rank }];
+    }));
+    const recorded = new Map();
+    for (const row of matches) {
       for (const name of new Set([row.player1, row.player2])) {
         if (!name) continue;
         names.add(name);
-        if (played > (dates.get(name) || '')) dates.set(name, played);
         if (!row.elo_applied) continue;
         const snapshot = recorded.get(name) || { count: 0, id: -1, elo: null, unresolved: false, form: [] };
         const id = number(row.match_id);
@@ -107,25 +170,18 @@ window.createSlapsLegacyReads = function (read) {
       const form = snapshot?.form.sort((a, b) => b.id - a.id).slice(0, 5).map(row => row.outcome).join('') || '';
       return { id: name, name, aliases: [], nationality: rating?.flag || '', elo: rating?.elo ?? recordedElo,
         games_played: rating?.games_played ?? count, last_played: dates.get(name) || '', form5: rating?.form5 ?? form,
-        rank: position?.rank ?? null, ranked: Boolean(rating),
-        rank_status: rating ? 'ranked' : count >= 5 ? 'unavailable' : count ? 'unranked' : 'unrated',
-        inactive: false, archived: false, rating_source: rating ? 'current' : recordedElo === null ? '' : 'recorded', honours: [] };
+        rank: position?.rank ?? null, ranked: position?.rank != null,
+        rank_status: position?.inactive ? 'inactive' : rating ? 'ranked' : count >= 5 ? 'unavailable' : count ? 'unranked' : 'unrated',
+        inactive: Boolean(position?.inactive), archived: false,
+        rating_source: rating ? 'current' : recordedElo === null ? '' : 'recorded', honours: [] };
     });
   }
 
-  async function additionalRankings(action, maximum) {
-    const now = new Date();
-    const cutoff = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() - 270);
-    const records = (await directory()).flatMap(player => {
-      const games = player.games_played;
-      if (player.elo === null || games < 1 || (games >= 5 && !player.ranked)) return [];
-      const lastPlayed = Date.parse(player.last_played + 'T00:00:00Z');
-      const inactive = games <= 15 && Number.isFinite(lastPlayed) && lastPlayed <= cutoff;
-      if (action === 'inactive_rankings' ? !inactive : games >= 5 || inactive) return [];
-      return [{ ...player, player_name: player.name, player_id: player.id }];
-    });
-    records.sort((a, b) => b.elo - a.elo || a.player_name.localeCompare(b.player_name));
-    return limit(records, maximum);
+  async function rookieRankings() {
+    return (await directory(false))
+      .filter(player => player.elo !== null && player.games_played >= 1 && player.games_played < 5)
+      .map(player => ({ ...player, player_name: player.name, player_id: player.id }))
+      .sort((a, b) => b.elo - a.elo || a.player_name.localeCompare(b.player_name));
   }
 
   function archive(matches) {
@@ -165,8 +221,10 @@ window.createSlapsLegacyReads = function (read) {
   }
 
   async function get(action, params = {}) {
-    if (action === 'ratings') return limit(await latestRatings(), params.limit);
-    if (action === 'rookie_rankings' || action === 'inactive_rankings') return additionalRankings(action, params.limit);
+    if (action === 'ratings' || action === 'inactive_rankings') {
+      return limit(await worldRankings(action === 'inactive_rankings'), params.limit);
+    }
+    if (action === 'rookie_rankings') return limit(await rookieRankings(), params.limit);
     if (action === 'players' || action === 'competitions') return limit(await rows(action), params.limit);
     if (action === 'player_directory' || action === 'player_profile') {
       const entries = await directory();
@@ -187,17 +245,26 @@ window.createSlapsLegacyReads = function (read) {
       if (params.player || (action === 'player_history' && params.id)) {
         const names = [...new Set(records.flatMap(row => [row.player1, row.player2]).filter(Boolean))].map(id => ({ id }));
         const selected = resolve(names, params.player || params.id);
-        if (action === 'player_history') return playerHistory(records.sort((a, b) =>
+        if (action === 'player_history') return playerHistory(records.slice().sort((a, b) =>
           day(a.date).localeCompare(day(b.date)) || Number(a.match_id) - Number(b.match_id)), selected?.id);
         records = selected ? records.filter(row => row.player1 === selected.id || row.player2 === selected.id) : [];
       }
       if (action === 'player_history') return playerHistory([], '');
       if (params.competition) records = records.filter(row => key(competitionName(row.competition_name)) === key(params.competition));
-      if (action === 'recent_matches') records.sort((a, b) => Number(b.match_id) - Number(a.match_id));
+      if (action === 'recent_matches') records = records.slice().sort((a, b) => Number(b.match_id) - Number(a.match_id));
       return limit(records, params.limit, action === 'recent_matches' ? 10 : records.length);
     }
     throw new Error('This action needs the updated Slaps backend.');
   }
 
-  return { get, clear: () => lists.clear() };
+  function clear() {
+    lists.clear();
+    matchSource = normalizedMatches = undefined;
+    for (const action of ['ratings', 'matches', 'players', 'competitions']) {
+      try { storage?.removeItem(cachePrefix + action); }
+      catch { /* A failed cache reset does not change the result of a submission. */ }
+    }
+  }
+
+  return { get, clear };
 };

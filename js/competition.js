@@ -700,7 +700,7 @@ function attachInlineEditor(event, fixture, action, placement) {
         }
         if (saved.elo_applied) {
           announcement.append(". Elo and player progression updated. ");
-          add(announcement, "a", "View rankings").href = "ratingtable.html?v=legacy-rankings-1";
+          add(announcement, "a", "View rankings").href = "ratingtable.html?v=legacy-rankings-2";
         } else if (scorecard && result.status !== "pending") {
           announcement.append(". Tournament standings updated.");
         }
@@ -853,7 +853,7 @@ function renderFixture(parent, event, fixture) {
     });
   } else if (fixture.status === "ready") {
     const link = add(body, "a", "Record result", "button button-primary");
-    link.href = "gameform.html?" + new URLSearchParams({ competition: event.id, fixture: fixture.id, v: "legacy-rankings-1" });
+    link.href = "gameform.html?" + new URLSearchParams({ competition: event.id, fixture: fixture.id, v: "legacy-rankings-2" });
     link.setAttribute("aria-label", "Record result for " + matchLabel);
   } else if (!result && fixture.status === "waiting") {
     add(body, "p", "This match opens after the preceding results are confirmed.", "muted");

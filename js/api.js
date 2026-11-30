@@ -81,8 +81,15 @@
 
   async function getLegacyReads() {
     if (!legacyReads) {
-      legacyReads = import("./legacy-read.js?v=legacy-rankings-1")
-        .then(() => window.createSlapsLegacyReads(read))
+      legacyReads = import("./legacy-read.js?v=legacy-rankings-2")
+        .then(() => {
+          let storage;
+          try { storage = window.sessionStorage; }
+          catch { /* Public results are still available when storage is disabled. */ }
+          const refresh = new URLSearchParams(window.location.search).has("fresh") ||
+            window.performance?.getEntriesByType?.("navigation")?.[0]?.type === "reload";
+          return window.createSlapsLegacyReads(read, { storage, endpoint: window.API.BASE, refresh });
+        })
         .catch(error => { legacyReads = undefined; throw error; });
     }
     return legacyReads;
@@ -107,13 +114,18 @@
   async function post(action, payload = {}) {
     if (window.API?.LEGACY) {
       if (action !== "submit_match") throw new Error("This action is unavailable on the current site.");
-      await import("./legacy-write.js?v=legacy-rankings-1");
+      await import("./legacy-write.js?v=legacy-rankings-2");
       const originalName = value => typeof value === "string" ? value.trim() : "";
-      const result = await window.submitSlapsLegacyMatch(window.API.BASE, payload, {
-        request, resolvePlayer: originalName, resolveCompetition: originalName
-      });
-      if (legacyReads) legacyReads.then(reader => reader.clear(), () => {});
-      return result;
+      const reader = await getLegacyReads().catch(() => null);
+      reader?.clear();
+      try {
+        return await window.submitSlapsLegacyMatch(window.API.BASE, payload, {
+          request, resolvePlayer: originalName, resolveCompetition: originalName
+        });
+      } finally {
+        // A timed-out submission may already be saved in the original ledger.
+        reader?.clear();
+      }
     }
     const result = await request(url(action), {
       method: "POST",

@@ -6,10 +6,13 @@
   <title>Current World Rankings | Slaps Online</title>
   <link rel="icon" href="favicon.png" type="image/png" sizes="96x96">
   <link rel="stylesheet" href="styles.css">
-  <script src="js/config.js?v=legacy-rankings-1" defer></script>
-  <script src="js/api.js?v=legacy-rankings-1" defer></script>
-  <script src="js/ratings.js?v=legacy-rankings-1" defer></script>
-  <script src="js/elotable.js?v=legacy-rankings-1" defer></script>
+  <link rel="preconnect" href="https://script.google.com" crossorigin>
+  <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+  <link rel="modulepreload" href="js/legacy-read.js?v=legacy-rankings-2">
+  <script src="js/config.js?v=legacy-rankings-2" defer></script>
+  <script src="js/api.js?v=legacy-rankings-2" defer></script>
+  <script src="js/ratings.js?v=legacy-rankings-2" defer></script>
+  <script src="js/elotable.js?v=legacy-rankings-2" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to content</a>
@@ -19,8 +22,8 @@
         <img class="site-logo" src="isfpink.svg" alt="">
       </a>
       <nav class="site-nav" aria-label="Main">
-        <a href="ratingtable.html?v=legacy-rankings-1" aria-current="page">Rankings</a>
-        <a href="matchtable.html">Matches</a>
+        <a href="ratingtable.html?v=legacy-rankings-2" aria-current="page">Rankings</a>
+        <a href="matchtable.html?v=legacy-rankings-2">Matches</a>
         <a href="index.html#events">Events</a>
         <a href="https://www.slapsgame.co.uk/">Play online ↗</a>
       </nav>
@@ -31,20 +34,20 @@
     <section class="card" aria-labelledby="page-title">
       <div class="card-head">
         <h1 id="page-title">Current world rankings</h1>
-        <a class="button button-primary" href="gameform.html?v=legacy-rankings-1">Record a match ↗</a>
+        <a class="button button-primary" href="gameform.html?v=legacy-rankings-2">Record a match ↗</a>
       </div>
-      <p class="muted">Players qualify after five rated matches. Recent form is shown most recent first. <a href="index.html#players-title">Find any player</a>.</p>
+      <p class="muted">Players qualify after five rated matches. Inactive players have their own leaderboard. Recent form is shown most recent first. <a href="index.html#players-title">Find any player</a>.</p>
       <p><a href="#rookie-rankings">Rookie leaderboard</a> · <a href="#inactive-rankings">Inactive leaderboard</a></p>
       <div id="elo-full"><p class="muted" role="status">Loading rankings…</p></div>
     </section>
     <details class="card" id="rookie-rankings">
       <summary><strong>Rookie leaderboard</strong></summary>
-      <p class="muted">Active players with one to four rated matches.</p>
+      <p class="muted">All players with one to four rated matches.</p>
       <div id="elo-rookies"></div>
     </details>
     <details class="card" id="inactive-rankings">
       <summary><strong>Inactive leaderboard</strong></summary>
-      <p class="muted">Players with up to 15 rated matches and at least 270 days since their last recorded match. Friendlies count as activity.</p>
+      <p class="muted">Players with 5–15 rated matches and at least 270 days since their last recorded match. Friendlies count as activity.</p>
       <div id="elo-inactive"></div>
     </details>
   </main>
