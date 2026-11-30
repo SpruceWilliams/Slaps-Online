@@ -83,7 +83,7 @@
       document.getElementById("fixture-title").textContent = "Competition fixture";
       document.getElementById("fixture-status").textContent = "Open the match form to record a standalone result.";
       const link = document.getElementById("back-to-competition");
-      link.href = "gameform.html";
+      link.href = "gameform.html?v=legacy-rankings-1";
       link.textContent = "Open match form";
       return;
     }
@@ -691,7 +691,7 @@
       completed = true;
       writeSession(draftKey, null);
       if (writeSession(receiptKey, resultReceipt)) {
-        window.location.assign("submitted.html");
+        window.location.assign("submitted.html?v=legacy-rankings-1");
       } else {
         showStatus(describeResult(resultReceipt) + " Match ID " + resultReceipt.id + ".", "success", true);
       }

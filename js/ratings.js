@@ -1,15 +1,15 @@
-function fetchRatings(limit) {
-  return window.Slaps.get("ratings", limit == null ? {} : { limit });
+function fetchRatings(limit, action) {
+  return window.Slaps.get(action, limit == null ? {} : { limit });
 }
 
-function renderRatings(containerId, ratings) {
+function renderRatings(containerId, ratings, label) {
   if (!Array.isArray(ratings)) throw new Error("The rankings response is invalid.");
   const container = document.getElementById(containerId);
   container.replaceChildren();
   if (!ratings.length) {
     const message = document.createElement("p");
     message.className = "muted";
-    message.textContent = "No players currently qualify for the rankings.";
+    message.textContent = "No players currently qualify for the " + label + ".";
     container.append(message);
     return;
   }
@@ -95,23 +95,23 @@ function renderRatings(containerId, ratings) {
   container.append(wrapper);
 }
 
-async function loadRankings(containerId, limit) {
+async function loadRankings(containerId, limit, action = "ratings", label = "rankings") {
   const container = document.getElementById(containerId);
   if (!container) return;
   const status = document.createElement("p");
   status.className = "muted";
   status.setAttribute("role", "status");
-  status.textContent = "Loading rankings…";
+  status.textContent = "Loading " + label + "…";
   container.replaceChildren(status);
   try {
-    renderRatings(containerId, await fetchRatings(limit));
+    renderRatings(containerId, await fetchRatings(limit, action), label);
   } catch {
-    status.textContent = "The rankings could not be loaded.";
+    status.textContent = "The " + label + " could not be loaded.";
     const button = document.createElement("button");
     button.type = "button";
     button.className = "button button-secondary";
-    button.textContent = "Retry rankings";
-    button.addEventListener("click", () => loadRankings(containerId, limit), { once: true });
+    button.textContent = "Retry " + label;
+    button.addEventListener("click", () => loadRankings(containerId, limit, action, label), { once: true });
     container.replaceChildren(status, button);
   }
 }

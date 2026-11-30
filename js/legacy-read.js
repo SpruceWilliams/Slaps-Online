@@ -80,13 +80,20 @@ window.createSlapsLegacyReads = function (read) {
         names.add(name);
         if (played > (dates.get(name) || '')) dates.set(name, played);
         if (!row.elo_applied) continue;
-        const snapshot = recorded.get(name) || { count: 0, day: '', id: -1, elo: null, unresolved: false };
+        const snapshot = recorded.get(name) || { count: 0, id: -1, elo: null, unresolved: false, form: [] };
         const id = number(row.match_id);
         snapshot.count++;
-        if (!played || id === null) snapshot.unresolved = true;
-        else if (played > snapshot.day || (played === snapshot.day && id > snapshot.id)) {
-          const side = row.player1 === name ? 1 : 2;
-          Object.assign(snapshot, { day: played, id, elo: number(row[`p${side}_elo_after`]) });
+        if (id === null) {
+          snapshot.unresolved = true;
+        } else {
+          if (row.winner === row.player1 || row.winner === row.player2) {
+            snapshot.form.push({ id, outcome: row.winner === name ? 'W' : 'L' });
+          }
+          // The original backend updates Elo when the result is submitted, in match ID order.
+          if (id > snapshot.id) {
+            const side = row.player1 === name ? 1 : 2;
+            Object.assign(snapshot, { id, elo: number(row[`p${side}_elo_after`]) });
+          }
         }
         recorded.set(name, snapshot);
       }
@@ -97,12 +104,28 @@ window.createSlapsLegacyReads = function (read) {
       const snapshot = recorded.get(name);
       const count = snapshot?.count || 0;
       const recordedElo = snapshot?.unresolved ? null : snapshot?.elo ?? null;
+      const form = snapshot?.form.sort((a, b) => b.id - a.id).slice(0, 5).map(row => row.outcome).join('') || '';
       return { id: name, name, aliases: [], nationality: rating?.flag || '', elo: rating?.elo ?? recordedElo,
-        games_played: rating?.games_played ?? count, last_played: dates.get(name) || '',
+        games_played: rating?.games_played ?? count, last_played: dates.get(name) || '', form5: rating?.form5 ?? form,
         rank: position?.rank ?? null, ranked: Boolean(rating),
         rank_status: rating ? 'ranked' : count >= 5 ? 'unavailable' : count ? 'unranked' : 'unrated',
         inactive: false, archived: false, rating_source: rating ? 'current' : recordedElo === null ? '' : 'recorded', honours: [] };
     });
+  }
+
+  async function additionalRankings(action, maximum) {
+    const now = new Date();
+    const cutoff = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() - 270);
+    const records = (await directory()).flatMap(player => {
+      const games = player.games_played;
+      if (player.elo === null || games < 1 || (games >= 5 && !player.ranked)) return [];
+      const lastPlayed = Date.parse(player.last_played + 'T00:00:00Z');
+      const inactive = games <= 15 && Number.isFinite(lastPlayed) && lastPlayed <= cutoff;
+      if (action === 'inactive_rankings' ? !inactive : games >= 5 || inactive) return [];
+      return [{ ...player, player_name: player.name, player_id: player.id }];
+    });
+    records.sort((a, b) => b.elo - a.elo || a.player_name.localeCompare(b.player_name));
+    return limit(records, maximum);
   }
 
   function archive(matches) {
@@ -143,6 +166,7 @@ window.createSlapsLegacyReads = function (read) {
 
   async function get(action, params = {}) {
     if (action === 'ratings') return limit(await latestRatings(), params.limit);
+    if (action === 'rookie_rankings' || action === 'inactive_rankings') return additionalRankings(action, params.limit);
     if (action === 'players' || action === 'competitions') return limit(await rows(action), params.limit);
     if (action === 'player_directory' || action === 'player_profile') {
       const entries = await directory();

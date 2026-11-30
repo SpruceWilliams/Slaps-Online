@@ -81,7 +81,7 @@
 
   async function getLegacyReads() {
     if (!legacyReads) {
-      legacyReads = import("./legacy-read.js")
+      legacyReads = import("./legacy-read.js?v=legacy-rankings-1")
         .then(() => window.createSlapsLegacyReads(read))
         .catch(error => { legacyReads = undefined; throw error; });
     }
@@ -107,7 +107,7 @@
   async function post(action, payload = {}) {
     if (window.API?.LEGACY) {
       if (action !== "submit_match") throw new Error("This action is unavailable on the current site.");
-      await import("./legacy-write.js");
+      await import("./legacy-write.js?v=legacy-rankings-1");
       const originalName = value => typeof value === "string" ? value.trim() : "";
       const result = await window.submitSlapsLegacyMatch(window.API.BASE, payload, {
         request, resolvePlayer: originalName, resolveCompetition: originalName
