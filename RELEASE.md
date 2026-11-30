@@ -13,7 +13,7 @@ git remote set-url origin https://github.com/SpruceWilliams/Slaps-Online.git
 ## Prepare and rehearse on private copies
 
 1. Record the current Pages deployment commit and the original Apps Script deployment's public URL, deployed version and owner. The original ISF `slaps` deployment was verified at version 27 during release preparation. Export a private backup of the original spreadsheet, including its formulas and unpublished records, and retain a copy of its deployed Apps Script source.
-2. Import `Slaps Online match data.xlsx` as a private Google Sheet. Use the revised match data through match 502 in `matches` and the revised CSV-backed name and nationality directory in `players`. Keep the agreed corrections in this source workbook and use the first row for headers. Keep the workbook and CSV with the maintainers.
+2. Import the reconciled match workbook as a private Google Sheet. Preserve the official match IDs and calendar dates from the owner’s ledger in `matches`, and use the corrected name and nationality directory in `players`. Keep the agreed corrections in this source workbook and use the first row for headers. Keep the workbook and CSV with the maintainers.
 3. Rehearse in a separate Apps Script project with a separate, empty destination spreadsheet. Use the setup below with disposable copies. Record a test result against the rehearsal ledger and check the receipt, the match history and the resulting Elo.
 
 | Source tab | Required columns |

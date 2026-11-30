@@ -84,31 +84,36 @@ function slapsUpdateRows_(sheetId, start, values, height = values.length) {
 function slapsStore_(settings, invalidate) {
   slapsSpreadsheet_(settings);
   const range = "'" + settings.layout.sheet.replace(/'/g, "''") + "'!A:A";
-  // Read through the same API used for writes. SpreadsheetApp can retain
-  // earlier cells when an editor execution runs multiple operations in sequence.
-  const loadRows = () => Sheets.Spreadsheets.Values.get(settings.id, range,
-    { majorDimension: 'ROWS', valueRenderOption: 'UNFORMATTED_VALUE' }).values || [];
-  let previousHeight;
+  let loaded;
+  function load() {
+    // Read cells and grid size together and use the same API as writes.
+    const response = Sheets.Spreadsheets.get(settings.id, { ranges: [range],
+      fields: 'sheets(properties(sheetId,title,gridProperties(rowCount)),data(rowData(values(effectiveValue))))' });
+    const sheet = response.sheets?.find(tab => tab.properties?.title === settings.layout.sheet);
+    const rowCount = sheet?.properties?.gridProperties?.rowCount;
+    if (!rowCount) throw new Error('Initialise the ' + settings.environment + ' state first.');
+    const rows = (sheet.data?.[0]?.rowData || []).map(row => {
+      const cell = row?.values?.[0]?.effectiveValue;
+      return cell?.stringValue ?? cell;
+    });
+    while (rows.length && !rows[rows.length - 1]) rows.pop();
+    return { sheetId: sheet.properties.sheetId, rowCount, rows };
+  }
   return {
     read() {
-      const [header, ...rows] = loadRows();
-      previousHeight = rows.length;
-      if (header?.[0] !== settings.layout.marker || !rows.length) throw new Error('The state marker is missing.');
-      return JSON.parse(rows.filter(row => row[0]).map(([value]) => {
+      loaded = load();
+      const [header, ...rows] = loaded.rows;
+      if (header !== settings.layout.marker || !rows.length) throw new Error('The state marker is missing.');
+      return JSON.parse(rows.filter(Boolean).map(value => {
         if (typeof value !== 'string' || !value.startsWith('J:')) throw new Error('The state data is invalid.');
         return value.slice(2);
       }).join(''));
     },
     write(state, dataChanged = true) {
       const values = slapsStateRows_(state);
-      const height = Math.max(values.length, previousHeight ?? (loadRows().length - 1));
-      const metadata = Sheets.Spreadsheets.get(settings.id, {
-        fields: 'sheets(properties(sheetId,title,gridProperties(rowCount)))'
-      }).sheets || [];
-      const sheet = metadata.find(tab => tab.properties?.title === settings.layout.sheet)?.properties;
-      if (!sheet?.gridProperties?.rowCount) throw new Error('Initialise the ' + settings.environment + ' state first.');
-      const sheetId = sheet.sheetId;
-      const extraRows = height + 1 - sheet.gridProperties.rowCount;
+      const { sheetId, rowCount, rows } = loaded || load();
+      const height = Math.max(values.length, rows.length - 1);
+      const extraRows = height + 1 - rowCount;
       const requests = [];
       if (extraRows > 0) requests.push({ appendDimension: { sheetId, dimension: 'ROWS', length: extraRows } });
       requests.push(slapsUpdateRows_(sheetId, 1, values, height));
@@ -116,7 +121,7 @@ function slapsStore_(settings, invalidate) {
       // Atomic Google Sheets batch; one lock encloses the read, validation and
       // write. Explicit string values preserve data as text in the sheet.
       Sheets.Spreadsheets.batchUpdate({ requests }, settings.id);
-      previousHeight = values.length;
+      loaded = { sheetId, rowCount: rowCount + Math.max(0, extraRows), rows: [settings.layout.marker, ...values] };
     }
   };
 }
