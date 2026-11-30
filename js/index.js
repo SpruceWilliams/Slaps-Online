@@ -144,9 +144,8 @@
     const competition = "competition.html?comp=" + encodeURIComponent(event.id || event.name);
     heading.append(link(event.name, competition));
     const meta = element("p", null, "event-meta");
-    const awaitingSetup = status === "Upcoming" && event.registration_open === false;
-    const state = element("span", awaitingSetup ? "Awaiting tournament setup" : status, "event-status");
-    state.dataset.eventStatus = awaitingSetup ? "awaiting-setup" : status.toLowerCase();
+    const state = element("span", status, "event-status");
+    state.dataset.eventStatus = status.toLowerCase();
     meta.append(state);
     for (const [index, day] of [...new Set(dates.filter(Boolean))].entries()) {
       const time = element("time", dateLabel(day));
@@ -164,8 +163,7 @@
         for (const applicant of event.approved) names.append(element("li", applicant.name));
         card.append(element("p", "Approved entrants", "event-label"), names);
       }
-      if (awaitingSetup) card.append(element("p", "Registration is closed.", "event-meta"));
-      else card.append(renderSignup(event));
+      if (event.registration_open === true) card.append(renderSignup(event));
     }
     return card;
   }

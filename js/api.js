@@ -1,8 +1,10 @@
 (function () {
   const cache = new Map();
-  const cacheTimes = { ratings: 15000, rookie_rankings: 15000, recent_matches: 15000, events: 15000, player_directory: 15000 };
+  const cacheTimes = { ratings: 15000, recent_matches: 15000, events: 15000, player_directory: 15000 };
+  let legacyReads;
   const countryCodes = "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW".split(" ");
   const countrySet = new Set(countryCodes);
+  const bundledFlags = new Set(["GB", "GH", "IN", "MT", "PL", "PT"]);
   const regionNames = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["en"], { type: "region" }) : null;
 
   function countryCode(value) {
@@ -24,7 +26,12 @@
     wrapper.className = "country-flag";
     wrapper.title = countryName(code);
     const image = document.createElement("img");
-    image.src = "assets/flags/" + code + ".webp";
+    if (!window.API?.LEGACY || bundledFlags.has(code)) {
+      image.src = "assets/flags/" + code + ".webp";
+    } else {
+      const points = [...code].map(letter => (0x1f1e6 + letter.charCodeAt(0) - 65).toString(16));
+      image.src = "https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/" + points.join("-") + ".svg";
+    }
     image.alt = decorative ? "" : wrapper.title;
     image.width = 24;
     image.height = 16;
@@ -35,7 +42,7 @@
   }
 
   function url(action, params = {}) {
-    if (!window.API?.BASE) throw new Error("The Slaps backend is not configured for this site.");
+    if (!window.API?.BASE) throw new Error("The Slaps results connection is unavailable.");
     const endpoint = new URL(window.API.BASE);
     endpoint.search = new URLSearchParams({ ...params, action });
     return endpoint.href;
@@ -68,7 +75,21 @@
     }
   }
 
+  function read(action, params) {
+    return request(url(action, params), { cache: "no-store" });
+  }
+
+  async function getLegacyReads() {
+    if (!legacyReads) {
+      legacyReads = import("./legacy-read.js")
+        .then(() => window.createSlapsLegacyReads(read))
+        .catch(error => { legacyReads = undefined; throw error; });
+    }
+    return legacyReads;
+  }
+
   async function get(action, params) {
+    if (window.API?.LEGACY) return (await getLegacyReads()).get(action, params);
     const endpoint = url(action, params);
     const lifetime = cacheTimes[action];
     const prior = cache.get(endpoint);
@@ -84,6 +105,16 @@
   }
 
   async function post(action, payload = {}) {
+    if (window.API?.LEGACY) {
+      if (action !== "submit_match") throw new Error("This action is unavailable on the current site.");
+      await import("./legacy-write.js");
+      const originalName = value => typeof value === "string" ? value.trim() : "";
+      const result = await window.submitSlapsLegacyMatch(window.API.BASE, payload, {
+        request, resolvePlayer: originalName, resolveCompetition: originalName
+      });
+      if (legacyReads) legacyReads.then(reader => reader.clear(), () => {});
+      return result;
+    }
     const result = await request(url(action), {
       method: "POST",
       body: new URLSearchParams({ action, payload: JSON.stringify(payload) })

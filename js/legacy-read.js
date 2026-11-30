@@ -1,0 +1,179 @@
+window.createSlapsLegacyReads = function (read) {
+  const lists = new Map();
+  const text = value => typeof value === 'string' ? value.trim() : '';
+  const key = value => text(value).normalize('NFC').toLowerCase().replace(/\s+/g, ' ');
+  const number = value => (typeof value === 'number' || text(value)) && Number.isFinite(Number(value)) ? Number(value) : null;
+  const rated = row => row.elo_applied === true || key(row.elo_applied) === 'true';
+  const rankReason = 'The public match records do not establish earlier world rankings.';
+
+  function rows(action) {
+    const cached = lists.get(action);
+    if (cached && cached.expires > Date.now()) return cached.promise;
+    const promise = Promise.resolve().then(() => read(action, {})).then(result => {
+      if (!Array.isArray(result)) throw new Error('The public endpoint returned an unexpected response.');
+      return result;
+    }).catch(error => {
+      if (lists.get(action)?.promise === promise) lists.delete(action);
+      throw error;
+    });
+    lists.set(action, { promise, expires: Date.now() + 15000 });
+    return promise;
+  }
+
+  function day(value) {
+    const input = text(value);
+    const iso = /^\d{4}-\d{2}-\d{2}(?=T|$)/.exec(input)?.[0];
+    const local = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(input);
+    const result = iso || (local ? `${local[3]}-${local[2].padStart(2, '0')}-${local[1].padStart(2, '0')}` : '');
+    const time = Date.parse(result + 'T00:00:00Z');
+    return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === result ? result : '';
+  }
+
+  function country(value) {
+    const code = text(value).toUpperCase();
+    if (/^[A-Z]{2}$/.test(code)) return code;
+    const symbols = [...code].map(symbol => symbol.codePointAt(0));
+    return symbols.length === 2 && symbols.every(symbol => symbol >= 0x1f1e6 && symbol <= 0x1f1ff) ?
+      String.fromCharCode(...symbols.map(symbol => symbol - 0x1f1e6 + 65)) : '';
+  }
+
+  function resolve(records, reference) {
+    const exact = records.find(record => record.id === text(reference));
+    if (exact) return exact;
+    const near = records.filter(record => key(record.id) === key(reference));
+    return near.length === 1 ? near[0] : null;
+  }
+
+  function limit(records, maximum, defaultValue = records.length) {
+    const size = Number(maximum);
+    return records.slice(0, Number.isSafeInteger(size) && size > 0 ? size : defaultValue);
+  }
+
+  function competitionName(value) {
+    const name = text(value);
+    return ['', '-', 'n/a', 'n.a.', 'na', 'none', 'not applicable', 'unknown'].includes(key(name)) ? '' : name;
+  }
+
+  async function latestRatings() {
+    return (await rows('ratings')).filter(row => text(row.player_name) && number(row.elo) !== null).map(row => ({ ...row,
+      player_id: text(row.player_name), player_name: text(row.player_name), elo: number(row.elo),
+      games_played: number(row.games_played), flag: country(row.flag) }));
+  }
+
+  async function matchRows() {
+    return (await rows('matches')).map(row => ({ ...row, date: day(row.date) || row.date,
+      player1: text(row.player1), player2: text(row.player2), winner: text(row.winner),
+      player1_id: text(row.player1), player2_id: text(row.player2), winner_id: text(row.winner),
+      event_id: competitionName(row.competition_name), elo_applied: rated(row) }));
+  }
+
+  async function directory() {
+    const [matches, ratings, registered] = await Promise.all([matchRows(), latestRatings(), rows('players')]);
+    const names = new Set([...registered.map(text), ...ratings.map(row => row.player_name)].filter(Boolean));
+    const positions = new Map(ratings.map((row, index) => [row.player_name, { row, rank: index + 1 }]));
+    const recorded = new Map();
+    const dates = new Map();
+    for (const row of matches) {
+      const played = day(row.date);
+      for (const name of new Set([row.player1, row.player2])) {
+        if (!name) continue;
+        names.add(name);
+        if (played > (dates.get(name) || '')) dates.set(name, played);
+        if (!row.elo_applied) continue;
+        const snapshot = recorded.get(name) || { count: 0, day: '', id: -1, elo: null, unresolved: false };
+        const id = number(row.match_id);
+        snapshot.count++;
+        if (!played || id === null) snapshot.unresolved = true;
+        else if (played > snapshot.day || (played === snapshot.day && id > snapshot.id)) {
+          const side = row.player1 === name ? 1 : 2;
+          Object.assign(snapshot, { day: played, id, elo: number(row[`p${side}_elo_after`]) });
+        }
+        recorded.set(name, snapshot);
+      }
+    }
+    return [...names].sort((a, b) => a.localeCompare(b)).map(name => {
+      const position = positions.get(name);
+      const rating = position?.row;
+      const snapshot = recorded.get(name);
+      const count = snapshot?.count || 0;
+      const recordedElo = snapshot?.unresolved ? null : snapshot?.elo ?? null;
+      return { id: name, name, aliases: [], nationality: rating?.flag || '', elo: rating?.elo ?? recordedElo,
+        games_played: rating?.games_played ?? count, last_played: dates.get(name) || '',
+        rank: position?.rank ?? null, ranked: Boolean(rating),
+        rank_status: rating ? 'ranked' : count >= 5 ? 'unavailable' : count ? 'unranked' : 'unrated',
+        inactive: false, archived: false, rating_source: rating ? 'current' : recordedElo === null ? '' : 'recorded', honours: [] };
+    });
+  }
+
+  function archive(matches) {
+    const events = new Map();
+    for (const row of matches) {
+      const name = competitionName(row.competition_name);
+      if (!name) continue;
+      const id = key(name);
+      const date = day(row.date);
+      const event = events.get(id) || { id: name, name, date, minDate: date, maxDate: date, hasRated: false, matchCount: 0 };
+      if (date && (!event.minDate || date < event.minDate)) event.minDate = date;
+      if (date && date > event.maxDate) event.maxDate = date;
+      event.hasRated ||= row.elo_applied;
+      event.matchCount++;
+      events.set(id, event);
+    }
+    return [...events.values()].sort((a, b) => b.maxDate.localeCompare(a.maxDate) || a.name.localeCompare(b.name));
+  }
+
+  function playerHistory(matches, name) {
+    const rank = { rank: null, rank_total: null, rank_status: 'unavailable', rank_reason: rankReason };
+    const points = [];
+    const lastByDate = new Map();
+    for (const row of matches) {
+      if (!row.elo_applied || !day(row.date) || (row.player1 !== name && row.player2 !== name)) continue;
+      const side = row.player1 === name ? 1 : 2;
+      const before = number(row[`p${side}_elo_before`]);
+      const elo = number(row[`p${side}_elo_after`]);
+      const context = { date: row.date, match_id: row.match_id, opponent: row[`player${3 - side}`],
+        event_id: row.event_id, competition_name: row.competition_name };
+      if (!points.length && before !== null) points.push({ ...context, ...rank, elo: before, delta: null, phase: 'before' });
+      if (elo !== null) points.push({ ...context, ...rank, elo, delta: number(row[`p${side}_elo_delta`]), phase: 'after' });
+      lastByDate.set(row.date, elo === null ? null : { date: row.date, match_id: row.match_id, elo, ...rank });
+    }
+    const days = [...lastByDate.values()].filter(Boolean);
+    return { points, days, rank_timeline: [], best_rank: null, verified_from: null, reason: rankReason };
+  }
+
+  async function get(action, params = {}) {
+    if (action === 'ratings') return limit(await latestRatings(), params.limit);
+    if (action === 'players' || action === 'competitions') return limit(await rows(action), params.limit);
+    if (action === 'player_directory' || action === 'player_profile') {
+      const entries = await directory();
+      const reference = params.player || params.id || params.name;
+      const selected = reference ? resolve(entries, reference) : null;
+      return action === 'player_profile' ? selected : reference ? (selected ? [selected] : []) : entries;
+    }
+    if (action === 'events' || action === 'competition_options' || action === 'competition') {
+      const events = archive(await matchRows());
+      if (action === 'events') return { upcoming: [], in_progress: [], past: events };
+      if (action === 'competition_options') return events.map(event => ({ id: event.id, name: event.name,
+        date: event.maxDate, managed: false, accepts_results: true, aliases: [], alias_ids: [] }));
+      const event = resolve(events, params.competition || params.id || params.name);
+      return event ? { ...event, date: event.minDate, location: '', approved: [], managed: false, historical_bracket: null } : null;
+    }
+    if (action === 'matches' || action === 'recent_matches' || action === 'player_history') {
+      let records = await matchRows();
+      if (params.player || (action === 'player_history' && params.id)) {
+        const names = [...new Set(records.flatMap(row => [row.player1, row.player2]).filter(Boolean))].map(id => ({ id }));
+        const selected = resolve(names, params.player || params.id);
+        if (action === 'player_history') return playerHistory(records.sort((a, b) =>
+          day(a.date).localeCompare(day(b.date)) || Number(a.match_id) - Number(b.match_id)), selected?.id);
+        records = selected ? records.filter(row => row.player1 === selected.id || row.player2 === selected.id) : [];
+      }
+      if (action === 'player_history') return playerHistory([], '');
+      if (params.competition) records = records.filter(row => key(competitionName(row.competition_name)) === key(params.competition));
+      if (action === 'recent_matches') records.sort((a, b) => Number(b.match_id) - Number(a.match_id));
+      return limit(records, params.limit, action === 'recent_matches' ? 10 : records.length);
+    }
+    throw new Error('This action needs the updated Slaps backend.');
+  }
+
+  return { get, clear: () => lists.clear() };
+};

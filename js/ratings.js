@@ -1,16 +1,15 @@
-function fetchRatings(limit, action) {
-  return window.Slaps.get(action, limit == null ? {} : { limit });
+function fetchRatings(limit) {
+  return window.Slaps.get("ratings", limit == null ? {} : { limit });
 }
 
-function renderRatings(containerId, ratings, action) {
+function renderRatings(containerId, ratings) {
   if (!Array.isArray(ratings)) throw new Error("The rankings response is invalid.");
   const container = document.getElementById(containerId);
   container.replaceChildren();
   if (!ratings.length) {
     const message = document.createElement("p");
     message.className = "muted";
-    message.textContent = action === "rookie_rankings" ? "No players currently qualify for the Rookie leaderboard." :
-      "No players currently qualify for the rankings.";
+    message.textContent = "No players currently qualify for the rankings.";
     container.append(message);
     return;
   }
@@ -96,7 +95,7 @@ function renderRatings(containerId, ratings, action) {
   container.append(wrapper);
 }
 
-async function loadRankings(containerId, limit, action = "ratings") {
+async function loadRankings(containerId, limit) {
   const container = document.getElementById(containerId);
   if (!container) return;
   const status = document.createElement("p");
@@ -105,14 +104,14 @@ async function loadRankings(containerId, limit, action = "ratings") {
   status.textContent = "Loading rankings…";
   container.replaceChildren(status);
   try {
-    renderRatings(containerId, await fetchRatings(limit, action), action);
+    renderRatings(containerId, await fetchRatings(limit));
   } catch {
     status.textContent = "The rankings could not be loaded.";
     const button = document.createElement("button");
     button.type = "button";
     button.className = "button button-secondary";
     button.textContent = "Retry rankings";
-    button.addEventListener("click", () => loadRankings(containerId, limit, action), { once: true });
+    button.addEventListener("click", () => loadRankings(containerId, limit), { once: true });
     container.replaceChildren(status, button);
   }
 }

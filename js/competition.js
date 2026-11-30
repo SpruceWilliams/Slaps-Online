@@ -521,10 +521,6 @@ function isScorecard(event) {
   return event.format_rules?.scorecard === true;
 }
 
-function isAwaitingSetup(event) {
-  return isScorecard(event) && event.status === "scheduled" && !!event.as_of && event.date <= event.as_of;
-}
-
 function publishStatus(text, kind, focus = false) {
   const status = byId("competition-save-status");
   status.hidden = false;
@@ -769,7 +765,6 @@ function renderScorecard(parent, event, fixtures, flagMap) {
   const open = !scheduled && actionable.some(fixture => fixture.status === "ready" && !newlySaved.has(fixture.id));
   const summary = add(parent, "div", undefined, "scorecard-overview");
   const line = scheduled ? "Scoring opens on " + formatDate(event.date) : open ? "Scoring open" :
-    isAwaitingSetup(event) ? "Awaiting tournament setup" :
     actionable.length && completed === actionable.length ? "League scoring complete" : "No fixtures open for scoring";
   add(summary, "strong", line);
   if (actionable.length) {
@@ -861,17 +856,14 @@ function renderFixture(parent, event, fixture) {
     link.href = "gameform.html?" + new URLSearchParams({ competition: event.id, fixture: fixture.id });
     link.setAttribute("aria-label", "Record result for " + matchLabel);
   } else if (!result && fixture.status === "waiting") {
-    const tied = event.groups?.some(group => group.seeding_ties?.length);
-    add(body, "p", tied ? "The bracket is awaiting the organiser’s tie decision." :
-      "This match opens after the preceding results are confirmed.", "muted");
+    add(body, "p", "This match opens after the preceding results are confirmed.", "muted");
   }
 }
 
 function renderManagedCompetition(event, flagMap) {
   const context = byId("competition-context");
   const scorecard = isScorecard(event) && event.format !== "knockout";
-  add(context, "p", isAwaitingSetup(event) ? "Awaiting tournament setup" :
-    statusLabels[event.status] || "Scheduled", "competition-status");
+  add(context, "p", statusLabels[event.status] || "Scheduled", "competition-status");
   const contextParts = [formatDate(event.date), event.location, formatLabels[event.format]].filter(Boolean);
   if (contextParts.length) add(context, "p", contextParts.join(" · "), "muted");
   if (scorecard) add(context, "a", "Go to league scorecard", "button button-secondary scorecard-jump").href = "#competition-fixtures";
@@ -885,8 +877,7 @@ function renderManagedCompetition(event, flagMap) {
       add(context, "p", "Tie-break order · " + rules.tiebreak.map(key => tiebreakLabels[key] || key).join(", "), "muted");
     }
   }
-  if (event.winner?.name) add(context, "p", (event.world_championship ? "World Champion · " : "Winner · ") +
-    event.winner.name, "competition-winner");
+  if (event.winner?.name) add(context, "p", "Winner · " + event.winner.name, "competition-winner");
   if (Number(event.roster_pending) > 0) {
     const count = Number(event.roster_pending);
     add(context, "p", count + (count === 1 ? " approved entrant is" : " approved entrants are") +
@@ -912,8 +903,7 @@ function renderManagedCompetition(event, flagMap) {
     for (const group of event.groups) {
       const section = add(byId("group-tables"), "section");
       add(section, "h3", group.name);
-      add(section, "p", group.seeding_ties?.length ? "Results complete · Awaiting a tie decision" :
-        group.complete ? "Complete" : "Results still outstanding", "muted");
+      add(section, "p", group.complete ? "Complete" : "Results still outstanding", "muted");
       renderTable(section, ["Pos", "Player", "P", "W", "L", "Pts", "Pts / match", "Net rounds", "Net slaps", "Net total", "Status"],
         group.standings.map(player => [
           player.rank, cell => playerLink(cell, player, flagMap), player.played, player.wins,

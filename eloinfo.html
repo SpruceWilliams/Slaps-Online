@@ -33,11 +33,11 @@
                     <h2>How Does the Rating System Work?</h2>
                         <p> The rating system used by the ISF for the Slaps card game is an Elo rating system, similar to that used in chess. 
                             This system works by assigning each player a numerical rating that represents their skill level relative to other players of Slaps.
-                            Players earn a rating by playing refereed rated matches.
+                            Players earn a rating by playing refereed matches against other rated players.
                         </p>
                             
                             <p>
-                            New players start with a default rating of 1000 points. Wins add points and losses subtract points before rounding.
+                            New players start with a default rating of 1000 points. By winning matches, you gain points, and by losing matches, you lose points.
                             The number of points gained or lost depends on the rating difference between you and your opponent: if you defeated a more skilled player, you gain more points than if you beat a less skilled player.
                             </p>
 
@@ -47,16 +47,10 @@
                         </p>
 
                         <p>
-                            Your Elo is visible after your first completed rated match. Players with one to four rated matches appear on the <a href="ratingtable.html#rookie-rankings">Rookie leaderboard</a>.
-                            After your fifth rated match, you qualify for the <a href="ratingtable.html">world rankings</a>, subject to the inactivity rule.
-                            Players with 15 or fewer rated matches are temporarily hidden after 270 days without a recorded match. Friendlies count towards activity.
-                        </p>
-
-                        <p>
                             As players win and lose matches, their ratings will adjust to reflect their true skill level over time. All ratings are relative to the ratings of other players in the system.
                             However, the rating is unlikely to reflect a player's skill accurately until they have played a sufficient number of rated matches.
                             As such, ratings fluctuate more dramatically in the beginning and stabilise after they have played more games.
-                            Each player’s K-factor sets how far their Elo can move in a match. It decreases as they complete more rated matches.
+                            Specifically, the maximum possible rating change for a match is ±32 points, but this decreases to a maximum of ±16 points after a player has completed 32 rated matches.
                         </p>
 
                     <h2>What is the Maths Behind the Rating System?</h2>
@@ -78,13 +72,11 @@
                             </ol>
                                 The player's "old" rating is 1000 for new players, but is likely to be different to that if the player has already played rated matches.<br>
 
-                                The base K-factor is 64 for rated matches 1–5, 32 for matches 6–32, 16 for matches 33–64, and 8 from match 65 onward.
-                                Each player uses their own rated match number. The idea is that rating gets less volatile as it becomes a more accurate reflection of a player's skill level.
-                            </p>
-
-                            <p>
-                                The <strong>Beginner Reliability Adjustment</strong> halves a player’s K-factor when their opponent has completed fewer than five rated matches before the match.
-                                This applies through the opponent’s fifth rated match. If both players are rookies going into a match, both K-factors are halved.
+                                The K-Factor is a number that determines the maximum amount by which a player's rating can change after a match.<br>
+                                For new players ("rookies"), the K-Factor is 64, meaning that their rating can change by a maximum of 64 points after a match. After 5 rated games, the K-factor drops to 32.
+                                After a player has played 32 rated matches, their K-Factor decreases to 16, meaning that their rating can change by a maximum of 16 points after a match.
+                                After 64 games, the K-factor drops again to 8. The idea is that rating gets less and less volatile as a player's rating becomes more accurate in reflecting their true skill level.
+                                In addition, when anyone plays against a "rookie" opponent, their K-factor is halved for that match, to reflect the greater uncertainty in the rookie's rating.
                             </p>
 
                             <p>
@@ -96,15 +88,13 @@
                             </p>
 
                             <p>
-                                New Rating = Old Rating + Adjusted K × (Outcome − Expected Outcome).
-                                Round the result to the nearest whole point.
+                                New Rating = Old Rating + K × (Outcome − Expected Outcome)
                             </p>
                     <div class="callout"> 
                         <h4>Scenario 1</h4>
                             <p>
                                 For example, if player A's rating is 1100 and player B's rating is 1000, the rating difference implies that player A should win 64% of the time on average, and player B should win 36% of the time, on average.
-                                In terms of mathematical probabilities, this means that the expected outcome for player A is about 0.64 and for player B is about 0.36.
-                                This is rated match 6–32 for both players, so each uses a K-factor of 32.
+                                In terms of mathematical probabilities, this means that the expected outcome for player A is 0.64 and for player B is 0.36.
                                 (See the "Statistics" section below for how these probabilities are calculated.)
                                 Note that the expected outcomes for both players add up to 1, as one player must win and the other must lose.
                             </p>
@@ -112,21 +102,21 @@
                             <p>
                                 Say player A wins the match. The outcome from their perspective is 1: a win.
                                 Therefore their new rating is calculated as follows:<br>
-                                New Rating<sub>A</sub> = 1100 + 32 × (1 − 0.64) ≈ 1112 after rounding.
+                                With a K-value of 32: New Rating<sub>A</sub> = 1100 + 32 × (1 − 0.64) = 1112 (after rounding to the closest whole number).
                             </p>
 
                             <p>
                                 From player B's perspective, the outcome is 0: a loss.
                                 Therefore their new rating is calculated as follows:<br>
-                                New Rating<sub>B</sub> = 1000 + 32 × (0 − 0.36) ≈ 988.
+                                New Rating<sub>B</sub> = 1000 + 32 × (0 − 0.36) = 988.
                             </p>
                     </div>
                     <div class="callout">
                         <h4>Scenario 2</h4>
                             <p>
                                 If player B won the match instead, the calculations would be as follows:<br>
-                                New Rating<sub>A</sub> = 1100 + 32 × (0 − 0.64) ≈ 1080.<br>
-                                New Rating<sub>B</sub> = 1000 + 32 × (1 − 0.36) ≈ 1020.<br>
+                                New Rating<sub>A</sub> = 1100 + 32 × (0 − 0.64) = 1080.<br>
+                                New Rating<sub>B</sub> = 1000 + 32 × (1 − 0.36) = 1020.<br>
                                 Note the rating change of 20 for both players in this example, rather than 12, as in the previous example. 
                                 This is because player B winning is more unlikely than player A winning, given their ratings.
                                 Therefore we learn more about their true skill levels from this unexpected outcome, and their ratings adjust more significantly to reflect this new information.
@@ -135,13 +125,11 @@
                     <div class="callout">      
                         <h4>Scenario 3</h4>
                             <p>
-                                If this were rated match 33–64 for both players, each would use a K-factor of 16.
-                                Player A wins.<br>
-                                New Rating<sub>A</sub> = 1100 + 16 × (1 − 0.64) ≈ 1106.<br>
-                                New Rating<sub>B</sub> = 1000 + 16 × (0 − 0.36) ≈ 994.<br>
-                                Player B wins.<br>
-                                New Rating<sub>A</sub> = 1100 + 16 × (0 − 0.64) ≈ 1090.<br>
-                                New Rating<sub>B</sub> = 1000 + 16 × (1 − 0.36) ≈ 1010.<br>
+                                If the players in the example above had both already played more than 32 rated matches, their K-Factor would be 16 instead of 32.
+                                Therefore, if player A won, their new rating would be:<br>
+                                New Rating<sub>A</sub> = 1100 + 16 × (1 − 0.64) = 1106.<br>
+                                If player B won, their new rating would be:<br>
+                                New Rating<sub>B</sub> = 1000 + 16 × (1 − 0.36) = 1010.<br>
                                 Note how the rating changes are smaller in this example, as the K-Factor is smaller, reflecting the fact that the players' ratings
                                 are more stable after having played more rated matches, and thus adjust less dramatically to reflect past results. The idea is that 
                                 these players' ratings are more accurate reflections of their skill levels, so less adjustment is needed after each match.
@@ -151,23 +139,22 @@
                         <h4>Scenario 4</h4>
                             <p>
                                 Finally, a rather extreme example:
-                                say player A has a rating of 1400, and player B has a rating of 1000. Both use a K-factor of 32.
+                                say player A has a rating of 1400, and player B has a rating of 1000.
                                 The expected outcome in this scenario for player A is approximately 0.91, and for player B is approximately 0.09. 
                                 I.e., player A is expected to win 91% of the time, and player B is expected to win 9% of the time.
                             </p>
 
                             <p>
-                                Player A wins.<br>
-                                New Rating<sub>A</sub> = 1400 + 32 × (1 − 0.91) ≈ 1403.<br>
-                                New Rating<sub>B</sub> = 1000 + 32 × (0 − 0.09) ≈ 997.<br>
-                                Player A gains only 3 points for the expected win.
+                                If player A wins, their new rating is:<br>
+                                New Rating<sub>A</sub> = 1400 + 32 × (1 − 0.91) = 1403. <br>
+                                If player B wins, their new rating is:<br>
+                                New Rating<sub>B</sub> = 1000 + 32 × (1 − 0.09) = 1029.<br>
+                                Note how player A's rating only increases by 3 points after winning, as this was the expected outcome, given the large difference
+                                in their skill level according to their ratings, while reflect past results.
                             </p>    
 
                             <p>
-                                Player B wins.<br>
-                                New Rating<sub>A</sub> = 1400 + 32 × (0 − 0.91) ≈ 1371.<br>
-                                New Rating<sub>B</sub> = 1000 + 32 × (1 − 0.09) ≈ 1029.<br>
-                                Player B gains 29 points for the upset.
+                                If player B wins, however, their rating increases by 29 points, as this was a very unexpected outcome.
                                 This shows how the Elo rating system rewards players more for winning against stronger opponents, and penalises players less for losing against stronger opponents.
                             </p>
                     </div>
@@ -261,12 +248,12 @@
                         In summary, the formulas used in the Elo rating system for Slaps are as follows:<br>
                         Expected Score for Player A: \[E_A = \frac{1}{1 + 10^{(R_B - R_A)/400}}\]<br>
                         Expected Score for Player B: \[E_B = \frac{1}{1 + 10^{(R_A - R_B)/400}}\]<br>
-                        New Rating for Player A: \[R'_A = \operatorname{round}(R_A + K_A(S_A - E_A))\]<br>
-                        New Rating for Player B: \[R'_B = \operatorname{round}(R_B + K_B(S_B - E_B))\]<br>
+                        New Rating for Player A: \[R'_A = R_A + K × (S_A − E_A)\]<br>
+                        New Rating for Player B: \[R'_B = R_B + K × (S_B − E_B)\]<br>
                         Where:<br>
                         \(R_A\) and \(R_B\) are the old ratings of players A and B respectively.<br>
                         \(R'_A\) and \(R'_B\) are the new ratings of players A and B respectively.<br>
-                        \(K_A\) and \(K_B\) are each player's K-factor after the Beginner Reliability Adjustment.<br>
+                        \(K\) is the K-Factor (32 for new players, 16 for players with more than 32 rated matches).<br>
                         \(S_A\) and \(S_B\) are the actual scores of players A and B respectively (1 for a win, 0 for a loss).<br>
                         \(E_A\) and \(E_B\) are the expected scores of players A and B respectively, calculated using the expected score formulas above.<br>
 
