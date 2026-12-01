@@ -432,7 +432,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
       if (!result || result.date > today) return [];
       if (result.date > finished) finished = result.date;
     }
-    const { computeStandings } = await import('./competition-standings.js?v=league-honours-1');
+    const { computeStandings } = await import('./competition-standings.js?v=tournament-ranking-1');
     const leaders = computeStandings(results).filter(row => row.place <= 2);
     return leaders.filter(row => leaders.filter(other => other.place === row.place).length === 1)
       .map(row => ({ place: row.place, player_id: row.player, name: row.player, date: finished }));

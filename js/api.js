@@ -85,7 +85,7 @@
 
   async function getLegacyReads() {
     if (!legacyReads) {
-      legacyReads = import("./legacy-read.js?v=shared-audit-2")
+      legacyReads = import("./legacy-read.js?v=managed-release-1")
         .then(() => {
           let storage;
           try { storage = window.sessionStorage; }
@@ -95,7 +95,7 @@
             window.performance?.getEntriesByType?.("navigation")?.[0]?.type === "reload";
           const sheetId = window.API.SHEET_ID;
           const readSheet = sheetId ? async action => {
-            const { readSlapsLegacySheet } = await import("./legacy-sheet.js?v=shared-audit-2");
+            const { readSlapsLegacySheet } = await import("./legacy-sheet.js?v=managed-release-1");
             return readSlapsLegacySheet(action, { sheetId, usePlayedDate: window.API.MATCH_PLAYED_DATE === true });
           } : undefined;
           return window.createSlapsLegacyReads(read, { storage, endpoint: window.API.BASE, refresh, requireApi, readSheet });
@@ -117,18 +117,22 @@
           return mergeManagedHonours(profile, managed);
         }
         if (action === "competition") {
-          const reply = await read("managed_competition", params);
+          const reply = await read("managed_competition", params).catch(error => {
+            if (String(params?.competition || "").startsWith("event-")) throw error;
+            return null;
+          });
           if (reply?.managed_tournaments && reply.competition) return reply.competition;
         }
         if (action === "events" || action === "competition_options") {
-          const [archive, managed] = await Promise.all([reader.get(action, params), read("managed_events")]);
+          const [archive, managed] = await Promise.all([reader.get(action, params), read("managed_events").catch(() => null)]);
           if (managed?.managed_tournaments) {
             const upcoming = managed.upcoming || [];
             const inProgress = managed.in_progress || [];
             const past = managed.past || [];
             const events = [...upcoming, ...inProgress, ...past];
-            const managedNames = new Set(events.map(event => event.name.trim().toLowerCase()));
-            const omitManaged = event => !managedNames.has(event.name.trim().toLowerCase());
+            const nameKey = name => String(name || "").trim().normalize("NFC").toLowerCase().replace(/\s+/g, " ");
+            const managedNames = new Set(events.flatMap(event => [event.name, ...(event.aliases || [])]).map(nameKey));
+            const omitManaged = event => !managedNames.has(nameKey(event.name));
             return action === "events" ? { upcoming, in_progress: inProgress,
               past: [...past, ...archive.past.filter(omitManaged)] } : [...events, ...archive.filter(omitManaged)];
           }

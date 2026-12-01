@@ -24,6 +24,8 @@ Include `Competition.gs` and `ManagedTournaments.gs` if enabling managed tournam
 
 The `slaps_tournaments` sheet stores the schedule, approved roster and fixture results. Pending and declined applications and their decision reasons use the private `SLAPS_MANAGED_APPLICATION:*` Script Properties. Keep those properties in a private owner backup when copying or replacing the Apps Script project.
 
+For the tournament rollout, the previous live deployment was Apps Script version 32 and the Pages commit was `bad75fc`. To pause managed scheduling and scoring, set `SLAPS_MANAGED_TOURNAMENTS` to `false`. The updated endpoint can still recognize saved submission receipts while you check any pending drafts. Keep the worksheet and its match records when restoring an earlier site version.
+
 ## Rehearsal checks
 
 1. Confirm `match_recording` advertises the capabilities supported by the rehearsal workbook. Verify the original public match count, IDs and ratings before writing a test result.
