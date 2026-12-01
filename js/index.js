@@ -40,7 +40,12 @@
       const message = element("p", "Loading " + label + "…", "muted");
       message.setAttribute("role", "status");
       container.replaceChildren(message);
-      read().then(data => container.replaceChildren(render(data))).catch(() => {
+      read().then(data => {
+        container.replaceChildren(render(data));
+        if (containerId === "event-content" && /^#tournament-[\w-]+$/.test(window.location.hash)) {
+          document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: "start" });
+        }
+      }).catch(() => {
         message.textContent = "Could not load " + label + ".";
         const retry = element("button", "Retry " + label, "button button-secondary");
         retry.type = "button";
@@ -140,6 +145,7 @@
 
   function renderEventCard(event, status, dates) {
     const card = element("li", null, "event-card");
+    if (event.managed && event.id) card.id = "tournament-" + event.id;
     const heading = element("h4");
     const competition = "competition.html?comp=" + encodeURIComponent(event.id || event.name);
     heading.append(link(event.name, competition));
@@ -157,14 +163,12 @@
     if (event.has_league_scorecard) {
       card.append(link("League scorecard", competition + "#competition-fixtures", "link-soft"));
     }
-    if (status === "Upcoming") {
-      if (event.approved?.length) {
-        const names = element("ul", null, "event-approved");
-        for (const applicant of event.approved) names.append(element("li", applicant.name));
-        card.append(element("p", "Approved entrants", "event-label"), names);
-      }
-      if (event.registration_open === true) card.append(renderSignup(event));
+    if (event.approved?.length) {
+      const names = element("ul", null, "event-approved");
+      for (const applicant of event.approved) names.append(element("li", applicant.name));
+      card.append(element("p", "Approved entrants", "event-label"), names);
     }
+    if (event.registration_open === true) card.append(renderSignup(event));
     return card;
   }
 
@@ -183,6 +187,7 @@
     if (!dates[0]) meta.textContent = "Date unavailable";
     const count = Number(event.matchCount);
     if (Number.isInteger(count) && count > 0) meta.append(" · ", count + (count === 1 ? " match" : " matches"));
+    if (event.status === "cancelled") meta.append(" · Cancelled");
     const arrow = element("span", "→", "event-archive-arrow");
     arrow.setAttribute("aria-hidden", "true");
     summary.append(meta);
@@ -352,7 +357,7 @@
   }
 
   function populatePredictor(players) {
-    const eligible = players.filter(player => Number(player.games_played) >= 1 && playerElo(player) !== null);
+    const eligible = players.filter(player => !player.archived && Number(player.games_played) >= 1 && playerElo(player) !== null);
     playerOptions = new Map(eligible.map(player => [String(player.id), player]));
     for (const select of [firstSelect, secondSelect]) {
       select.replaceChildren(new Option("Choose a player", ""));
@@ -464,6 +469,11 @@
     [document.getElementById("event-content"), sectionLoader("event-content", "events",
       () => window.Slaps.get("events"), renderEvents)]
   ]);
+  if (/^#tournament-[\w-]+$/.test(window.location.hash)) {
+    const events = document.getElementById("event-content");
+    lowerSections.get(events)();
+    lowerSections.delete(events);
+  }
   if (window.IntersectionObserver) {
     const observer = new IntersectionObserver(entries => {
       for (const entry of entries) {

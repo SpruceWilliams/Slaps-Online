@@ -197,10 +197,12 @@ button:disabled { cursor: default; opacity: .65; }
 .player-cell { display: inline-flex; align-items: center; gap: .45rem; min-width: 0; }
 .player-link { color: var(--text); font-weight: 700; text-decoration: none; overflow-wrap: anywhere; }
 .player-link:hover { text-decoration: underline; }
-.country-flag { display: inline-flex; flex: none; width: 24px; height: 16px; vertical-align: middle; align-items: center; justify-content: center; }
+.country-flag { display: inline-block; flex: none; width: 24px; height: 16px; vertical-align: middle; }
 .country-flag img { display: block; width: 24px; height: 16px; object-fit: contain; }
-/* The flag artwork occupies 26 of the 36 rows in the Twemoji canvas. */
-.country-flag img.country-flag-twemoji { width: 22px; height: 22px; }
+.country-flag-sprite {
+  background: url("assets/country-flags.webp") no-repeat;
+  background-size: 384px 256px;
+}
 .form-result {
   display: inline-grid;
   place-items: center;

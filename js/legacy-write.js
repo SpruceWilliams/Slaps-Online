@@ -1,5 +1,6 @@
 (() => {
   const validTypes = new Set(["friendly", "headtohead", "tournament"]);
+  const validStages = new Set(["league", "knockout", "quarter_final", "semi_final", "final", "third_place"]);
 
   function invalidForm(message) {
     return Object.assign(new Error(message), { code: "legacy_invalid_form" });
@@ -16,12 +17,19 @@
   }
 
   async function submitSlapsLegacyMatch(endpoint, payload, { request, resolvePlayer, resolveCompetition }) {
-    if (payload.fixture_id || payload.stage || payload.new_player1?.nationality || payload.new_player2?.nationality) {
+    const atomic = payload.slaps_result_api === 1;
+    if (!atomic && (payload.fixture_id || payload.stage || payload.new_player1?.nationality || payload.new_player2?.nationality)) {
       throw invalidForm("Use the public match form to record a result without a fixture, stage or nationality.");
+    }
+    const fixture = plainText(String(payload.fixture_id ?? ""), 160);
+    const fixtureEvent = fixture ? plainText(String(payload.event_id ?? ""), 160) : "";
+    if (payload.fixture_id && (!fixture || !fixtureEvent || payload.match_type !== "tournament")) {
+      throw invalidForm("Choose a tournament fixture from the competition page.");
     }
     const names = [1, 2].map(side => {
       const id = payload[`player${side}_id`];
-      return plainText(id ? resolvePlayer(id) : payload[`new_player${side}`]?.name, 80);
+      const recorded = fixture && payload[`player${side}_name`];
+      return plainText(recorded || (id ? resolvePlayer(id) : payload[`new_player${side}`]?.name), 80);
     });
     const nameKey = value => value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ");
     if (names.some(name => !name) || nameKey(names[0]) === nameKey(names[1])) {
@@ -34,14 +42,37 @@
     if (!Number.isFinite(instant) || new Date(instant).toISOString().slice(0, 10) !== date) {
       throw invalidForm("Choose the date the match was played.");
     }
-    const competition = plainText(payload.event_id ? resolveCompetition(payload.event_id) : payload.competition_name, 120);
-    if (!competition) throw invalidForm("Enter a competition name for this result.");
+    const competitionName = fixture ? payload.competition_name ?? "" :
+      payload.event_id ? resolveCompetition(payload.event_id) : payload.competition_name ?? "";
+    const competition = plainText(competitionName, 120);
+    const blankFriendly = atomic && payload.match_type === "friendly" && !payload.event_id &&
+      typeof competitionName === "string" && !competitionName.trim();
+    if (!fixture && !competition && !blankFriendly) {
+      throw invalidForm("Enter a valid competition name for this result.");
+    }
     const referee = payload.match_type === "friendly" ? "NA" : plainText(payload.referee, 80);
-    if (!referee) throw invalidForm("Enter the referee’s name for this result.");
+    if (!fixture && !referee) throw invalidForm("Enter the referee’s name for this result.");
     const requestId = plainText(payload.submission_id, 100);
     if (!requestId) throw invalidForm("The draft ID is unavailable. Start another draft.");
 
     const form = new FormData();
+    if (atomic) {
+      form.append("slaps_result_api", "1");
+      if (fixture) {
+        form.append("event_id", fixtureEvent);
+        form.append("fixture_id", fixture);
+      }
+      if (payload.stage) {
+        if (payload.match_type !== "tournament" || !validStages.has(payload.stage)) throw invalidForm("Choose the tournament stage.");
+        form.append("stage", payload.stage);
+      }
+      for (const side of [1, 2]) {
+        const nationality = payload[`new_player${side}`]?.nationality;
+        if (!nationality) continue;
+        if (!/^[A-Z]{2}$/.test(nationality) || payload[`player${side}_id`]) throw invalidForm("Choose a valid nationality for the new player.");
+        form.append(`player${side}nationality`, nationality);
+      }
+    }
     form.append("date", date);
     form.append("player1", names[0]);
     form.append("player2", names[1]);
@@ -63,13 +94,16 @@
     let result;
     try {
       result = await request(endpoint, { method: "POST", body: form });
-    } catch {
+    } catch (error) {
+      if (atomic && error.details?.success === false) throw error;
       throw unconfirmed();
     }
-    const id = result?.matchId;
+    const id = result?.matchId ?? result?.match_id;
     if (result?.success !== true || !["number", "string"].includes(typeof id) ||
-        !/^[1-9]\d*$/.test(String(id)) || !Number.isSafeInteger(Number(id))) throw unconfirmed();
-    return { success: true, matchId: Number(id) };
+        !/^[1-9]\d*$/.test(String(id)) || !Number.isSafeInteger(Number(id)) ||
+        (atomic && typeof result.replayed !== "boolean")) throw unconfirmed();
+    return atomic ? { success: true, matchId: Number(id), elo_applied: result.elo_applied, replayed: result.replayed } :
+      { success: true, matchId: Number(id) };
   }
 
   window.submitSlapsLegacyMatch = submitSlapsLegacyMatch;

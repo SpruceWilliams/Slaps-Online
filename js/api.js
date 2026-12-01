@@ -4,7 +4,6 @@
   let legacyReads;
   const countryCodes = "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW".split(" ");
   const countrySet = new Set(countryCodes);
-  const bundledFlags = new Set(["GB", "GH", "IN", "MT", "PL", "PT"]);
   const regionNames = typeof Intl.DisplayNames === "function" ? new Intl.DisplayNames(["en"], { type: "region" }) : null;
 
   function countryCode(value) {
@@ -23,22 +22,15 @@
     const code = countryCode(value);
     if (!code) return null;
     const wrapper = document.createElement("span");
-    wrapper.className = "country-flag";
+    wrapper.className = "country-flag country-flag-sprite";
     wrapper.title = countryName(code);
-    const image = document.createElement("img");
-    if (!window.API?.LEGACY || bundledFlags.has(code)) {
-      image.src = "assets/flags/" + code + ".webp";
-    } else {
-      const points = [...code].map(letter => (0x1f1e6 + letter.charCodeAt(0) - 65).toString(16));
-      image.className = "country-flag-twemoji";
-      image.src = "https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/" + points.join("-") + ".svg";
+    const index = countryCodes.indexOf(code);
+    wrapper.style.backgroundPosition = `${-(index % 16) * 24}px ${-Math.floor(index / 16) * 16}px`;
+    if (decorative) wrapper.setAttribute("aria-hidden", "true");
+    else {
+      wrapper.setAttribute("role", "img");
+      wrapper.setAttribute("aria-label", wrapper.title);
     }
-    image.alt = decorative ? "" : wrapper.title;
-    image.width = 24;
-    image.height = 16;
-    image.loading = "lazy";
-    image.decoding = "async";
-    wrapper.append(image);
     return wrapper;
   }
 
@@ -82,7 +74,7 @@
 
   async function getLegacyReads() {
     if (!legacyReads) {
-      legacyReads = import("./legacy-read.js?v=legacy-merge-1")
+      legacyReads = import("./legacy-read.js?v=public-audit-1")
         .then(() => {
           let storage;
           try { storage = window.sessionStorage; }
@@ -92,7 +84,7 @@
             window.performance?.getEntriesByType?.("navigation")?.[0]?.type === "reload";
           const sheetId = window.API.SHEET_ID;
           const readSheet = sheetId ? async action => {
-            const { readSlapsLegacySheet } = await import("./legacy-sheet.js?v=legacy-merge-1");
+            const { readSlapsLegacySheet } = await import("./legacy-sheet.js?v=public-audit-1");
             return readSlapsLegacySheet(action, { sheetId });
           } : undefined;
           return window.createSlapsLegacyReads(read, { storage, endpoint: window.API.BASE, refresh, requireApi, readSheet });
@@ -103,7 +95,31 @@
   }
 
   async function get(action, params) {
-    if (window.API?.LEGACY) return (await getLegacyReads()).get(action, params);
+    if (window.API?.LEGACY) {
+      if (action === "match_recording") return read(action, params);
+      const reader = await getLegacyReads();
+      if (window.API.MANAGED_TOURNAMENTS === true) {
+        if (action === "competition") {
+          const reply = await read("managed_competition", params);
+          if (reply?.managed_tournaments && reply.competition) return reply.competition;
+        }
+        if (action === "events" || action === "competition_options") {
+          const [archive, managed] = await Promise.all([reader.get(action, params), read("managed_events")]);
+          if (managed?.managed_tournaments) {
+            const upcoming = managed.upcoming || [];
+            const inProgress = managed.in_progress || [];
+            const past = managed.past || [];
+            const events = [...upcoming, ...inProgress, ...past];
+            const managedNames = new Set(events.map(event => event.name.trim().toLowerCase()));
+            const omitManaged = event => !managedNames.has(event.name.trim().toLowerCase());
+            return action === "events" ? { upcoming, in_progress: inProgress,
+              past: [...past, ...archive.past.filter(omitManaged)] } : [...events, ...archive.filter(omitManaged)];
+          }
+          return archive;
+        }
+      }
+      return reader.get(action, params);
+    }
     const endpoint = url(action, params);
     const lifetime = cacheTimes[action];
     const prior = cache.get(endpoint);
@@ -128,8 +144,13 @@
 
   async function post(action, payload = {}) {
     if (window.API?.LEGACY) {
+      if (action === "tournament_apply" && window.API.MANAGED_TOURNAMENTS === true) {
+        return request(url(action), { method: "POST", body: new URLSearchParams({
+          slaps_tournament_api: "1", action, payload: JSON.stringify(payload)
+        }) });
+      }
       if (action !== "submit_match") throw new Error("This action is unavailable on the current site.");
-      await import("./legacy-write.js?v=legacy-rankings-2");
+      await import("./legacy-write.js?v=match-recording-1");
       const originalName = value => typeof value === "string" ? value.trim() : "";
       const reader = await getLegacyReads().catch(() => null);
       reader?.clear();

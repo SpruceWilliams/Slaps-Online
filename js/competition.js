@@ -361,6 +361,7 @@ const formatLabels = { round_robin: "Round robin", groups_knockout: "Groups and 
 const tiebreakLabels = { differential: "Net rounds + net slaps", rounds: "Net rounds", slaps: "Net slaps", head_to_head: "Head-to-head" };
 const api = window.Slaps;
 const newlySaved = new Map();
+const scorecardFilter = { player: "", status: "" };
 let activeEditor = null;
 
 function add(parent, tag, text, css) {
@@ -375,7 +376,7 @@ function playerLink(parent, player, flagMap) {
   const flag = window.Slaps.flag?.(player.nationality || flagMap[player.name]);
   if (flag) parent.append(flag);
   const link = add(parent, "a", player.name, "player-link");
-  link.href = "player.html?" + new URLSearchParams({ player: player.id || player.name });
+  link.href = "player.html?" + new URLSearchParams({ player: player.profile_id || player.id || player.name });
 }
 
 function renderTable(parent, columns, rows) {
@@ -605,6 +606,10 @@ function isScorecard(event) {
   return event.format_rules?.scorecard === true;
 }
 
+function fixtureScoringAvailable(event) {
+  return !window.API?.LEGACY || event.fixtureScoringAvailable === true;
+}
+
 function publishStatus(text, kind, focus = false) {
   const status = byId("competition-save-status");
   status.hidden = false;
@@ -707,7 +712,7 @@ function attachInlineEditor(event, fixture, action, placement) {
 
     let payload = null;
     let saving = false;
-    activeEditor = { heading };
+    activeEditor = { heading, fixtureId: fixture.id };
 
     function updateEditor() {
       inputs.disabled = saving || Boolean(payload);
@@ -743,9 +748,11 @@ function attachInlineEditor(event, fixture, action, placement) {
         payload = {
           submission_id: newSubmissionId(), match_type: "tournament",
           event_id: event.id, fixture_id: fixture.id,
+          competition_name: event.name, player1_name: fixture.player1, player2_name: fixture.player2,
           player1_id: fixture.player1_id, player2_id: fixture.player2_id,
           winner_side: Number(winner.value), date: date.value, referee
         };
+        if (window.API?.LEGACY) payload.slaps_result_api = 1;
         for (const side of [1, 2]) {
           for (const metric of ["games", "slaps", "yellow", "red"]) {
             const key = "player" + side + "_" + metric;
@@ -846,7 +853,8 @@ function renderScorecard(parent, event, fixtures, flagMap) {
   const scheduled = event.date && event.as_of && event.date > event.as_of;
   const actionable = fixtures.filter(fixture => fixture.status !== "cancelled" && fixture.status !== "bye");
   const completed = actionable.filter(fixture => fixture.status === "complete" || newlySaved.get(fixture.id)?.status === "accepted").length;
-  const open = !scheduled && actionable.some(fixture => fixture.status === "ready" && !newlySaved.has(fixture.id));
+  const available = fixtureScoringAvailable(event);
+  const open = !scheduled && available && actionable.some(fixture => fixture.status === "ready" && !newlySaved.has(fixture.id));
   const summary = add(parent, "div", undefined, "scorecard-overview");
   const line = scheduled ? "Scoring opens on " + formatDate(event.date) : open ? "Scoring open" :
     actionable.length && completed === actionable.length ? "League scoring complete" : "No fixtures open for scoring";
@@ -855,10 +863,55 @@ function renderScorecard(parent, event, fixtures, flagMap) {
     add(summary, "p", completed + " of " + actionable.length + " fixtures recorded", "muted");
   }
   if (!fixtures.length) add(summary, "p", "Fixtures appear when the tournament roster is ready.", "muted");
+  if (!available && event.status === "in_progress") add(summary, "p", "The results service is unavailable for fixture scoring.", "muted");
   add(summary, "p", event.format_rules?.elo_eligible === true ? "Saved results update Elo and player progression." :
     "Results count toward tournament standings.", "muted");
+  const filterRows = [];
+  if (fixtures.length > 6) {
+    const controls = add(parent, "div", undefined, "scorecard-filters");
+    const playerLabel = add(controls, "label", "Find a player", "form-field");
+    const player = add(playerLabel, "input");
+    player.type = "search";
+    player.id = "scorecard-player-filter";
+    player.value = scorecardFilter.player;
+    const statusLabel = add(controls, "label", "Fixture status", "form-field");
+    const status = add(statusLabel, "select");
+    status.id = "scorecard-status-filter";
+    for (const [key, label] of [["", "All fixtures"], ["ready", "Ready to record"], ["complete", "Recorded"], ["other", "Other fixtures"]]) {
+      add(status, "option", label).value = key;
+    }
+    status.value = scorecardFilter.status;
+    const count = add(controls, "p", undefined, "muted");
+    count.setAttribute("role", "status");
+    function applyFilters() {
+      scorecardFilter.player = player.value;
+      scorecardFilter.status = status.value;
+      const query = player.value.trim().normalize("NFC").toLowerCase();
+      let visible = 0;
+      for (const { section, rows } of filterRows) {
+        let shown = 0;
+        for (const { row, fixture } of rows) {
+          const bucket = fixture.status === "complete" || newlySaved.get(fixture.id)?.status === "accepted" ? "complete" :
+            fixture.status === "ready" && available && !scheduled ? "ready" : "other";
+          const matches = (!query || [fixture.player1, fixture.player2].some(name => String(name).normalize("NFC").toLowerCase().includes(query))) &&
+            (!status.value || status.value === bucket);
+          row.hidden = !matches && activeEditor?.fixtureId !== fixture.id;
+          if (!row.hidden) shown++;
+        }
+        section.hidden = shown === 0;
+        visible += shown;
+      }
+      count.textContent = query || status.value ? visible + (visible === 1 ? " fixture found" : " fixtures found") : "";
+    }
+    player.addEventListener("input", applyFilters);
+    status.addEventListener("change", applyFilters);
+    // All fixtures have been rendered by the time a user changes a filter.
+    if (player.value || status.value) queueMicrotask(applyFilters);
+  }
   for (const [name, games] of groups) {
     const section = add(parent, "section");
+    const rows = [];
+    filterRows.push({ section, rows });
     add(section, "h3", name);
     const table = add(section, "table", undefined, "table league-scorecard");
     table.setAttribute("role", "table");
@@ -870,6 +923,7 @@ function renderScorecard(parent, event, fixtures, flagMap) {
     body.setAttribute("role", "rowgroup");
     for (const fixture of games) {
       const row = body.insertRow();
+      rows.push({ row, fixture });
       row.dataset.fixtureId = fixture.id;
       row.setAttribute("role", "row");
       row.tabIndex = -1;
@@ -885,7 +939,7 @@ function renderScorecard(parent, event, fixtures, flagMap) {
           cell.className = "scorecard-action";
           if (result?.match_id) {
             renderScorecardReceipt(cell, result);
-          } else if (fixture.status === "ready" && !scheduled) {
+          } else if (fixture.status === "ready" && !scheduled && available) {
             fixtureAction(cell, event, fixture, () => {
               const editorRow = document.createElement("tr");
               editorRow.className = "scorecard-editor-row";
@@ -897,11 +951,12 @@ function renderScorecard(parent, event, fixtures, flagMap) {
               return { container: panel, remove: () => editorRow.remove() };
             });
           } else {
-            add(cell, "span", statusLabels[fixture.status] || "Scheduled", "muted");
+            add(cell, "span", fixture.status === "ready" && !available ? "Scoring unavailable" : statusLabels[fixture.status] || "Scheduled", "muted");
           }
         } else if (index < 2 && values[index]) {
           const side = index + 1;
-          playerLink(cell, { name: values[index], id: fixture["player" + side + "_id"] }, flagMap);
+          playerLink(cell, { name: values[index], id: fixture["player" + side + "_id"],
+            profile_id: fixture["player" + side + "_profile_id"] }, flagMap);
         } else {
           if (index === 2) cell.className = "scorecard-winner";
           if (!result && index >= 2) cell.classList.add("scorecard-unplayed");
@@ -930,7 +985,9 @@ function renderFixture(parent, event, fixture) {
     if (result.date) add(body, "p", "Played " + formatDate(result.date), "muted");
     if (isTrue(result.elo_applied)) add(body, "p", "Elo changes " + result.p1_elo_delta + " / " + result.p2_elo_delta, "muted");
   }
-  if (fixture.status === "ready" && isScorecard(event)) {
+  if (fixture.status === "ready" && !fixtureScoringAvailable(event)) {
+    add(body, "p", "The results service is unavailable for fixture scoring.", "muted");
+  } else if (fixture.status === "ready" && isScorecard(event)) {
     fixtureAction(body, event, fixture, () => {
       const container = add(body, "div");
       return { container, remove: () => container.remove() };
@@ -951,6 +1008,9 @@ function renderManagedCompetition(event, flagMap) {
   const contextParts = [formatDate(event.date), event.location, formatLabels[event.format]].filter(Boolean);
   if (contextParts.length) add(context, "p", contextParts.join(" · "), "muted");
   if (scorecard) add(context, "a", "Go to league scorecard", "button button-secondary scorecard-jump").href = "#competition-fixtures";
+  if (event.registration_open) {
+    add(context, "a", "Request a place", "button button-secondary scorecard-jump").href = "index.html#tournament-" + encodeURIComponent(event.id);
+  }
   const rules = event.format_rules || event;
   if (event.match_rules || rules.match_rules) add(context, "p", event.match_rules || rules.match_rules);
   if (event.format !== "knockout" && Number.isFinite(rules.win_points)) {
@@ -1059,10 +1119,12 @@ let rendered = false;
 let latestRead = 0;
 let backgroundRead = false;
 let directoryRequest;
+let fixtureRecording;
 
 function renderCompetitionPage(event, compMatches, players) {
   const openFixtures = new Set(Array.from(document.querySelectorAll("details.fixture[open]"), panel => panel.dataset.fixtureId));
   const focusedFixture = document.activeElement?.closest("[data-fixture-id]")?.dataset.fixtureId;
+  const focusedFilter = document.activeElement?.id;
   for (const id of ["competition-participants", "competition-groups", "competition-fixtures", "competition-tagged-playoffs",
     "competition-bracket", "competition-final", "competition-results"]) {
     byId(id).hidden = true;
@@ -1114,6 +1176,7 @@ function renderCompetitionPage(event, compMatches, players) {
       target.focus({ preventScroll: true });
     }
   }
+  if (["scorecard-player-filter", "scorecard-status-filter"].includes(focusedFilter)) byId(focusedFilter)?.focus({ preventScroll: true });
   if (!compMatches.length) {
     byId("compSummary").textContent = "No results recorded for this event yet.";
     return;
@@ -1144,10 +1207,19 @@ async function refreshCompetition(force = false) {
     } else {
       event = await api.get("competition", params);
       if (projectionKey(event) === renderedKey || activeEditor) return;
-      matches = await api.get("matches", params);
+      matches = await api.get("matches", window.API?.LEGACY && event?.managed ? { competition: event.name } : params);
+    }
+    if ((!rendered || force) && window.API?.LEGACY && event?.managed && event.name !== reference) {
+      matches = await api.get("matches", { competition: event.name });
     }
     if (!directoryRequest) directoryRequest = api.get("player_directory").catch(() => []);
-    const players = await directoryRequest;
+    if (window.API?.LEGACY && event?.managed && !fixtureRecording) {
+      fixtureRecording = api.get("match_recording").catch(() => { fixtureRecording = undefined; });
+    }
+    const [players, recording] = await Promise.all([directoryRequest, fixtureRecording]);
+    if (window.API?.LEGACY && event?.managed) {
+      event = { ...event, fixtureScoringAvailable: recording?.atomic_results === true && recording.fixture_scoring === true };
+    }
     if (ticket !== latestRead || activeEditor) return;
     if (!Array.isArray(matches)) throw new Error("The result list was invalid.");
     const initial = !rendered;

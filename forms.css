@@ -84,6 +84,10 @@
   outline-offset: -2px;
   border-radius: 4px;
 }
+#match-form .picker-results {
+  position: static;
+  box-shadow: none;
+}
 .new-player-fields > select { margin-bottom: .25rem; }
 .new-player-fields > label:not(:first-child) { margin-top: .5rem; }
 .match-entry #directory-status { margin: 0; }

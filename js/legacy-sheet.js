@@ -6,6 +6,8 @@ export const readSlapsLegacySheet = (function () {
   const matchColumns = matchNames.map(name => [name, name === 'date' ? 'date' :
     name === 'elo_applied' ? 'boolean' : matchText.has(name) ? 'string' : 'number']);
   const ratingColumns = [['player_name', 'string'], ['elo', 'number'], ['games_played', 'number'], ['flag', 'string']];
+  const activityColumns = [0, 1, 2, 3, 4, 16].map(index =>
+    [...matchColumns[index], String.fromCharCode(65 + index)]);
   const directoryColumns = [['kind', 'string'], ['name', 'string'], ['nationality', 'string'], ['aliases', 'string']];
   const stageColumn = ['stage', 'string', 'Y'];
   const key = value => value.trim().toLowerCase().replace(/\s+/g, ' ');
@@ -111,6 +113,21 @@ export const readSlapsLegacySheet = (function () {
     return rows;
   }
 
+  async function readActivity(read) {
+    const letters = activityColumns.map(([, , letter]) => letter);
+    const rows = select(await read('matches', 'A:Q', 'select ' + letters.join(',')), activityColumns);
+    const ids = new Set();
+    for (const row of rows) {
+      const names = [row.player1, row.player2].map(key);
+      requireValue(Number.isSafeInteger(row.match_id) && row.match_id > 0 && !ids.has(row.match_id) &&
+        names[0] && names[1] && names[0] !== names[1] && names.includes(key(row.winner)) &&
+        typeof row.elo_applied === 'boolean');
+      ids.add(row.match_id);
+      row.date = legacyDay(row.date);
+    }
+    return rows;
+  }
+
   async function readDirectory(read) {
     const rows = select(await read('slaps_directory', 'A:D', 'select A,B,C,D'), directoryColumns);
     const names = new Set();
@@ -118,10 +135,12 @@ export const readSlapsLegacySheet = (function () {
       const normalized = row.kind + ':' + key(row.name);
       const saved = row.aliases ? JSON.parse(row.aliases) : [];
       const aliases = Array.isArray(saved) ? saved : saved?.aliases;
-      const settings = Array.isArray(saved) ? {} : { format: saved?.format, world_championship: saved?.world_championship };
+      const settings = Array.isArray(saved) ? {} : row.kind === 'player' ? { archived: saved?.archived } :
+        { format: saved?.format, world_championship: saved?.world_championship };
       requireValue(['player', 'competition'].includes(row.kind) && key(row.name) && !names.has(normalized) &&
         (row.nationality === '' || /^[A-Z]{2}$/.test(row.nationality)) &&
         Array.isArray(aliases) && aliases.every(alias => typeof alias === 'string') && (Array.isArray(saved) ||
+          (row.kind === 'player' && settings.archived === true) ||
           (row.kind === 'competition' && ['league', 'league_knockout'].includes(settings.format) &&
             typeof settings.world_championship === 'boolean' && (settings.format === 'league_knockout' || !settings.world_championship))));
       names.add(normalized);
@@ -133,6 +152,7 @@ export const readSlapsLegacySheet = (function () {
     requireValue(typeof sheetId === 'string' && /^[A-Za-z0-9_-]+$/.test(sheetId));
     const read = (sheet, range, selection) => query(sheetId, sheet, range, selection, signal);
     if (action === 'matches') return readMatches(read);
+    if (action === 'rating_activity') return readActivity(read);
     if (action === 'rating_rows') return readRatings(read);
     if (action === 'directory_rows') return readDirectory(read);
     throw new Error('This action needs the original Slaps API.');

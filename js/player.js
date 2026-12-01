@@ -207,7 +207,7 @@
       (history.verified_from ? ` · Verified since ${when(history.verified_from)}` : '') :
       historyLoading ? 'Checking ranking history…' : profile.games_played < 5 ? 'Unranked' : 'Unavailable';
     byId('playerExtras').innerHTML = metricList([
-      ...(bestRank || historyLoading || history?.rank_timeline?.length ? [['Career-best rank', best]] : []),
+      ['Career-best rank', best],
       ['Highest Elo (rated)', summary.peak ?? '—'], ['Lowest Elo (rated)', summary.low ?? '—'],
       ['Longest winning streak', summary.streak ? `${summary.streak} ${summary.streak === 1 ? 'win' : 'wins'}` : '—'],
       ['Best win by opponent Elo', description(summary.best)],
@@ -312,7 +312,7 @@
       const entry = grouped.get(date);
       entry.count++;
       entry.complete = elo !== null;
-      if (entry.complete) entry.last = { elo, match_id: row.match_id };
+      if (entry.complete) entry.last = { elo, match_id: row.match_id, competition: row.competition_name };
     }
 
     const days = [];
@@ -363,14 +363,14 @@
     if (point.rank != null) return `End-of-day rank #${point.rank}${point.rank_total ? ` of ${point.rank_total}` : ''}`;
     if (point.rank_status === 'unranked') return 'Unranked';
     if (historyLoading) return missingRank();
-    if (!history?.rank_timeline?.length) return '';
     return `Rank unavailable${point.rank_reason ? ' · ' + point.rank_reason : ''}`;
   }
 
   function selectionDetails(point) {
     const elo = point.complete ? `End-of-day Elo ${point.elo}` : `Last recorded Elo ${point.elo}`;
     const change = point.delta == null ? 'Daily Elo change unavailable' : `${signed(point.delta)} Elo that day`;
-    const matches = `${point.count} rated ${point.count === 1 ? 'match' : 'matches'}`;
+    const count = `${point.count} rated ${point.count === 1 ? 'match' : 'matches'}`;
+    const matches = [count, point.competition].filter(Boolean).join(' · ');
     return [when(point.date), elo, rankLabel(point), change, matches];
   }
 
@@ -380,8 +380,10 @@
     const exact = chart.findIndex(point => point.date === requested);
     if (exact >= 0) { selectPoint(exact); return; }
     const known = history?.rank_timeline?.findLast(point => point.date <= requested);
-    readout.textContent = [when(requested), known?.elo == null ? 'Elo unavailable' : `End-of-day Elo ${known.elo}`,
-      rankLabel(known || {})].filter(Boolean).join(' · ');
+    const lastPlayed = chart.findLast(point => point.date < requested && point.complete);
+    const elo = known?.elo ?? lastPlayed?.elo;
+    readout.textContent = [when(requested), elo == null ? 'Elo unavailable' : `End-of-day Elo ${elo}`,
+      rankLabel(known || {}), dailyHistory.has(requested) ? '' : 'No recorded Elo change that day'].filter(Boolean).join(' · ');
     byId('elo-match-link').hidden = true;
     showTooltip = false;
     const preceding = chart.findLastIndex(point => point.date <= requested);
@@ -578,10 +580,11 @@
         historyLoading = false;
         history = response;
         dailyHistory = new Map((Array.isArray(response?.days) ? response.days : []).map(point => [point.date, point]));
-        if (response?.rank_timeline?.length) {
-          datePicker.min = response.rank_timeline[0].date;
-          datePicker.max = response.as_of;
-          if (!datePicker.value) datePicker.value = response.as_of;
+        const firstPlayed = day(matches[0]?.date);
+        if (firstPlayed) {
+          datePicker.min = firstPlayed;
+          const now = new Date();
+          datePicker.max = response?.as_of || new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())).toISOString().slice(0, 10);
           byId('elo-calendar').hidden = false;
         }
         renderSummary(stats(selectedMatches));

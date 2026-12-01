@@ -29,11 +29,16 @@
     return "Your match was recorded.";
   }
 
+  function confirmedMatchId(value) {
+    const id = String(value ?? "");
+    return /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)) ? id : "";
+  }
+
   if (receipt) {
     const result = readSession(receiptKey);
-    const reference = legacy ? new URLSearchParams(window.location.search).get("matchId") : null;
-    if (!result || typeof result.id !== "string" || (reference && reference !== result.id)) {
-      if (/^[1-9]\d*$/.test(reference || "")) {
+    const reference = new URLSearchParams(window.location.search).get("matchId");
+    if (!confirmedMatchId(result?.id) || (reference && reference !== result.id)) {
+      if (confirmedMatchId(reference)) {
         document.getElementById("receipt-history").href = "matchtable.html?" + new URLSearchParams({ match: reference });
         receipt.textContent = "Find the recorded result in match history.";
       } else {
@@ -42,6 +47,7 @@
       return;
     }
     receipt.textContent = describeResult(result);
+    document.getElementById("receipt-history").href = "matchtable.html?" + new URLSearchParams({ match: result.id, fresh: "1" });
     const id = document.getElementById("receipt-id");
     id.querySelector("span").textContent = result.id;
     id.hidden = false;
@@ -75,20 +81,8 @@
   const fixtureId = params.get("fixture");
   const fixtureEventId = params.get("competition");
   const fixtureMode = params.has("fixture");
-  if (legacy) {
-    document.getElementById("match-intro").textContent = "Record a friendly or a rated result.";
-    if (fixtureMode) {
-      form.hidden = true;
-      document.getElementById("fixture-context").hidden = false;
-      document.getElementById("fixture-title").textContent = "Competition fixture";
-      document.getElementById("fixture-status").textContent = "Open the match form to record a standalone result.";
-      const link = document.getElementById("back-to-competition");
-      link.href = "gameform.html?v=legacy-rankings-2";
-      link.textContent = "Open match form";
-      return;
-    }
-  }
-  const draftKey = "slaps.match-draft.v1" + (legacy ? ":legacy" : fixtureMode ? ":" + fixtureEventId + ":" + fixtureId : "");
+  if (legacy) document.getElementById("match-intro").textContent = "Record a friendly or a rated result.";
+  const draftKey = "slaps.match-draft.v1" + (legacy ? ":legacy" : "") + (fixtureMode ? ":" + fixtureEventId + ":" + fixtureId : "");
   const savedDraft = readSession(draftKey) || {};
   const pickers = [];
   let knownPlayers = [];
@@ -103,6 +97,32 @@
   let attempt = savedDraft.attempt || null;
   let submitting = false;
   let completed = false;
+  let recording = {};
+
+  function supports(feature) {
+    return !legacy || (recording.atomic_results === true && recording[feature] === true);
+  }
+
+  function retryable(payload) {
+    return !legacy || payload?.slaps_result_api === 1;
+  }
+
+  async function readRecordingSupport() {
+    if (!legacy) return;
+    try {
+      recording = await api.get("match_recording") || {};
+    } catch {
+      recording = {};
+    }
+  }
+
+  async function loadRecordingSupport() {
+    await readRecordingSupport();
+    if (!attempt && !completed && !submitting) {
+      updateMatchType();
+      pickers.forEach(picker => picker.updateMode());
+    }
+  }
 
   function makeId() {
     if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
@@ -156,7 +176,7 @@
 
   function updateButton() {
     submit.disabled = submitting || completed || (fixtureMode && !fixture && !attempt);
-    submit.textContent = submitting ? "Saving result…" : attempt && !legacy ? "Retry same result" : "Submit result";
+    submit.textContent = submitting ? "Saving result…" : attempt && retryable(attempt) ? "Retry same result" : "Submit result";
   }
 
   function lockDraft(locked) {
@@ -191,8 +211,10 @@
   function createSuggestions(search, options, getItems, choose, noMatches) {
     let matches = [];
     let active = -1;
+    let blurTimer;
 
     function close() {
+      clearTimeout(blurTimer);
       options.hidden = true;
       search.setAttribute("aria-expanded", "false");
       search.removeAttribute("aria-activedescendant");
@@ -235,7 +257,8 @@
     }
 
     search.addEventListener("focus", render);
-    search.addEventListener("blur", close);
+    // Keep the adjacent controls in place until the tap or click has landed.
+    search.addEventListener("blur", () => { blurTimer = setTimeout(close, 160); });
     search.addEventListener("keydown", event => {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         if (options.hidden) render();
@@ -267,10 +290,8 @@
     const name = root.querySelector(".new-player-name");
     const nationality = root.querySelector(".new-player-nationality");
     const label = root.querySelector('label[for="' + search.id + '"]');
-    if (legacy) {
-      nationality.hidden = true;
-      root.querySelector('label[for="' + nationality.id + '"]').hidden = true;
-    } else api.populateNationalities(nationality);
+    const nationalityLabel = root.querySelector('label[for="' + nationality.id + '"]');
+    api.populateNationalities(nationality);
     let selected = original.selected || null;
     let adding = Boolean(original.adding);
     let fixed = false;
@@ -292,7 +313,8 @@
       fields.hidden = !adding;
       name.required = adding;
       name.disabled = !adding;
-      nationality.disabled = !adding || legacy;
+      nationality.hidden = nationalityLabel.hidden = !supports("nationality");
+      nationality.disabled = !adding || nationality.hidden;
       toggle.textContent = adding ? "Choose an existing player" : "Add new player";
       toggle.setAttribute("aria-expanded", String(adding));
       suggestions.close();
@@ -353,7 +375,13 @@
             name.reportValidity();
             return null;
           }
-          return { newPlayer: { name: name.value.trim(), ...(legacy ? {} : { nationality: nationality.value }) } };
+          const entered = name.value.trim();
+          if (knownPlayers.some(player => [player.name, ...(player.aliases || [])].some(existing => sameName(existing, entered)))) {
+            name.setCustomValidity("This name already belongs to a player. Choose the existing player.");
+            name.reportValidity();
+            return null;
+          }
+          return { newPlayer: { name: entered, ...(supports("nationality") ? { nationality: nationality.value } : {}) } };
         }
         if (!selected) {
           search.setCustomValidity("Choose a player from the list or add a new player.");
@@ -368,7 +396,7 @@
   function updateMatchType() {
     const controls = form.elements;
     const type = controls.match_type.value;
-    const manualTournament = !legacy && !fixtureMode && type === "tournament";
+    const manualTournament = supports("stage") && !fixtureMode && type === "tournament";
     const hasRating = fixtureMode ? !fixtureEvent || (fixtureEvent.elo_eligible ?? fixtureEvent.format_rules?.elo_eligible) !== false : type !== "friendly";
     controls.match_type.disabled = fixtureMode;
     stageField.hidden = !manualTournament;
@@ -384,7 +412,7 @@
     controls.referee.required = hasRating;
     competitionField.hidden = fixtureMode;
     competitionInput.disabled = fixtureMode;
-    competitionInput.required = !fixtureMode && (legacy || type !== "friendly");
+    competitionInput.required = !fixtureMode && (type !== "friendly" || !supports("blank_friendly_competition"));
     document.getElementById("competition-optional").hidden = competitionInput.required;
   }
 
@@ -429,8 +457,9 @@
     const exactKey = competitionKey(value);
     if (!exactKey) return { exact: null, close: [], items: competitions.slice(0, 8) };
     const query = searchKey(exactKey);
-    const exact = competitions.find(event => event.key === exactKey) ||
-      competitions.find(event => event.aliasKeys.includes(exactKey)) || null;
+    const direct = competitions.filter(event => sameName(event.name, value));
+    const aliases = competitions.filter(event => event.aliases.some(alias => sameName(alias, value)));
+    const exact = direct.length === 1 ? direct[0] : !direct.length && aliases.length === 1 ? aliases[0] : null;
     const matches = [];
     const close = [];
     for (const event of competitions) {
@@ -494,11 +523,11 @@
       competitions = data.filter(event => event.id && typeof event.name === "string")
         .map(event => {
           const key = competitionKey(event.name);
-          const aliases = Array.isArray(event.aliases) ? event.aliases : [];
-          const aliasKeys = aliases.filter(alias => typeof alias === "string").map(competitionKey).filter(Boolean);
+          const aliases = Array.isArray(event.aliases) ? event.aliases.filter(alias => typeof alias === "string") : [];
+          const aliasKeys = aliases.map(competitionKey).filter(Boolean);
           const aliasIds = Array.isArray(event.alias_ids) ? event.alias_ids.map(String) : [];
           const searches = [...new Set([key, ...aliasKeys].map(searchKey).filter(Boolean))];
-          return { ...event, key, aliasKeys, aliasIds, searches };
+          return { ...event, aliases, aliasIds, searches };
         });
       if (form.elements.event_id.value && !attempt) {
         const selected = selectedCompetition();
@@ -506,6 +535,9 @@
         else if (form.elements.event_id.value !== String(selected.id) || competitionInput.value !== selected.name) {
           chooseCompetition(selected);
         }
+      } else if (!competitionInput.value && !attempt && !fixtureMode && fixtureEventId) {
+        const linked = competitions.find(event => String(event.id) === fixtureEventId || event.aliasIds.includes(fixtureEventId));
+        if (linked) chooseCompetition(linked);
       }
     } catch {
       competitionsFailed = true;
@@ -525,6 +557,10 @@
     if (fixtureEventId) back.href = competitionUrl(fixtureEventId);
     try {
       if (!fixtureEventId || !fixtureId) throw new Error("That fixture link is incomplete.");
+      if (legacy) {
+        await readRecordingSupport();
+        if (!supports("fixture_scoring")) throw new Error("Fixture scoring is unavailable on the results service. Return to the competition page for its current status.");
+      }
       const event = await api.get("competition", { competition: fixtureEventId });
       const selected = event?.fixtures?.find(item => String(item.id) === fixtureId);
       if (!selected) throw new Error("That fixture is unavailable. Choose a match from the competition page.");
@@ -537,7 +573,7 @@
         fixtureStage.querySelector("strong").textContent = stageLabel;
         fixtureStage.hidden = false;
       }
-      if (event.format_rules?.scorecard) {
+      if (!legacy && event.format_rules?.scorecard) {
         state.textContent = event.format_rules.elo_eligible
           ? "Record this result on the public scorecard. Enter the referee’s name and Elo updates as soon as the result is saved."
           : "Record this result on the public competition scorecard.";
@@ -573,7 +609,8 @@
 
   function competitionPayload() {
     const name = competitionInput.value.trim();
-    if (fixtureMode) return fixture ? { event_id: fixtureEvent.id, fixture_id: fixture.id } : null;
+    if (fixtureMode) return fixture ? { event_id: fixtureEvent.id, fixture_id: fixture.id,
+      ...(legacy ? { competition_name: fixtureEvent.name } : {}) } : null;
     if (!name) {
       if (!competitionInput.required) return { event_id: "", competition_name: "" };
       showStatus("Enter a competition name for this result.", "error", true);
@@ -630,11 +667,13 @@
       referee: fields.referee.disabled ? "" : fields.referee.value.trim(),
       ...competition
     };
-    if (!legacy && !fixtureMode && matchType === "tournament") payload.stage = fields.stage.value;
+    if (legacy && supports("atomic_results")) payload.slaps_result_api = 1;
+    if (supports("stage") && !fixtureMode && matchType === "tournament") payload.stage = fields.stage.value;
     for (const [index, player] of [player1, player2].entries()) {
       const side = index + 1;
       if (player.playerId) payload["player" + side + "_id"] = player.playerId;
       else payload["new_player" + side] = player.newPlayer;
+      if (legacy && fixtureMode) payload["player" + side + "_name"] = fixture["player" + side];
       for (const metric of ["games", "slaps", "yellow", "red"]) {
         const key = "player" + side + "_" + metric;
         payload[key] = Number(fields[key].value || 0);
@@ -671,6 +710,7 @@
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (submitting || completed) return;
+    const retrying = Boolean(attempt);
     const payload = attempt || newPayload();
     if (!payload) return;
 
@@ -682,37 +722,40 @@
     showStatus("Saving your result…");
 
     try {
+      if (legacy && retrying) {
+        await readRecordingSupport();
+        if (!supports("atomic_results") || (payload.fixture_id && !supports("fixture_scoring"))) {
+          showStatus("Safe retry is unavailable right now. Keep this draft and retry when the results service reconnects.", "error", true);
+          return;
+        }
+      }
       const result = await api.post("submit_match", payload);
-      const matchId = result.match_id ?? result.matchId;
-      if (matchId === undefined || matchId === null || !String(matchId).trim()) {
+      const matchId = confirmedMatchId(result?.match_id ?? result?.matchId);
+      if (result?.success !== true || !matchId) {
         throw new Error("The server did not return a match ID.");
       }
-      const resultReceipt = { id: String(matchId), status: result.status, competitionId: payload.fixture_id ? payload.event_id : "" };
+      const resultReceipt = { id: matchId, status: result.status, competitionId: payload.fixture_id ? payload.event_id : "" };
       completed = true;
       writeSession(draftKey, null);
       if (writeSession(receiptKey, resultReceipt)) {
-        window.location.assign("submitted.html?v=legacy-rankings-2");
+        window.location.assign("submitted.html?" + new URLSearchParams({ v: "match-recording-1", matchId }));
       } else {
         showStatus(describeResult(resultReceipt) + " Match ID " + resultReceipt.id + ".", "success", true);
       }
     } catch (error) {
-      if (legacy) {
-        if (error.code === "legacy_invalid_form") {
-          attempt = null;
-          lockDraft(false);
-          showStatus(error.message, "error", true);
-        } else {
-          stopUnconfirmedLegacySave();
-        }
-      } else if (error.code === "submission_conflict") {
+      if (error.code === "submission_conflict") {
         completed = true;
         newDraft.disabled = false;
         newDraft.hidden = false;
+        document.getElementById("verify-legacy-save").hidden = false;
         showStatus("This draft already belongs to a different result. Check match history before starting again.", "error", true);
-      } else if (error.details?.success === false && !["unavailable", "server_error"].includes(error.code)) {
+      } else if (error.code === "legacy_invalid_form" ||
+        (error.details?.success === false && !["unavailable", "server_error", "save_unconfirmed"].includes(error.code))) {
         attempt = null;
         lockDraft(false);
         showStatus(error.message, "error", true);
+      } else if (!retryable(payload)) {
+        stopUnconfirmedLegacySave();
       } else {
         const instruction = saved ? "Retry this same result" : "Keep this tab open and retry this same result";
         showStatus("The save could not be confirmed. " + instruction + " to check for an existing receipt.", "error", true);
@@ -728,7 +771,7 @@
   changes();
   if (attempt) {
     lockDraft(true);
-    if (legacy) stopUnconfirmedLegacySave();
+    if (!retryable(attempt)) stopUnconfirmedLegacySave();
     else showStatus("This draft may already be saved. Retry it to check for an existing receipt.");
   }
   updateButton();
@@ -736,6 +779,7 @@
     form.hidden = !attempt;
     void loadFixture();
   } else {
+    void loadRecordingSupport();
     void loadDirectory();
     void loadCompetitions();
   }
