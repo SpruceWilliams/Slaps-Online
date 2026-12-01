@@ -1,6 +1,6 @@
 // A player change is planned on copies. The caller checks the preview
 // revision and commits the final match and rating writes under the script lock.
-function slapsPlanLegacyPlayerChange({ mode, matches, ratings, players = [], source, target, resolutions = {} }) {
+function slapsPlanLegacyPlayerChange({ mode, matches, ratings, players = [], source, target, resolutions = {}, preserveElo = false }) {
   const key = slapsLegacyEloKey;
   const nameFields = ['player1', 'player2', 'winner', 'referee'];
   const snapshotFields = ['p1_elo_before', 'p2_elo_before', 'p1_elo_after', 'p2_elo_after', 'p1_elo_delta', 'p2_elo_delta'];
@@ -17,6 +17,9 @@ function slapsPlanLegacyPlayerChange({ mode, matches, ratings, players = [], sou
   }
   if (!resolutions || typeof resolutions !== 'object' || Array.isArray(resolutions)) {
     fail('Choose a resolution for each conflict.');
+  }
+  if (typeof preserveElo !== 'boolean' || (preserveElo && mode !== 'merge')) {
+    fail('Choose whether to keep the saved Elo when merging these profiles.');
   }
   const sourceKey = key(source);
   const targetKey = key(target);
@@ -71,7 +74,8 @@ function slapsPlanLegacyPlayerChange({ mode, matches, ratings, players = [], sou
   const result = { can_commit: false, blocked: null, source: from, target: to, conflicts,
     affected_matches: ordered.filter(row => affectedIds.has(Number(row.match_id))).map(view),
     matchUpdates: [], removedMatchIds: [], ratings: [], playerUpdates: [],
-    alias: sourceKey === targetKey ? null : { from, to }, changesElo: false };
+    alias: sourceKey === targetKey ? null : { from, to }, changesElo: false,
+    canPreserveElo: false, preservedElo: null, preservingElo: false };
   if (sourceRatings.length > 1 || targetRatings.length > 1 ||
       sourceRegistrations.length > 1 || targetRegistrations.length > 1) {
     result.blocked = 'The original ledger has duplicate saved rows for one of these players. Review those rows before applying this change.';
@@ -106,6 +110,21 @@ function slapsPlanLegacyPlayerChange({ mode, matches, ratings, players = [], sou
     return result;
   }
 
+  const patchedMatches = moving.filter(row => !removed.has(Number(row.match_id))).map(row => {
+    const patch = identityPatch(row);
+    return { row, patch, reassignsResult: ['player1', 'player2', 'winner'].some(field => field in patch) };
+  });
+  for (const { row, patch, reassignsResult } of patchedMatches) {
+    if (!reassignsResult) continue;
+    const edited = { ...row, ...patch };
+    const [first, second, winner] = ['player1', 'player2', 'winner'].map(field => key(edited[field]));
+    if (!first || !second || first === second || ![first, second].includes(winner)) {
+      result.blocked = `Match #${row.match_id} has saved players or a winner that need checking before this merge.`;
+      result.playerUpdates = [];
+      return result;
+    }
+  }
+
   const liveMatches = new Map(ordered.map(row => [Number(row.match_id), { ...row }]));
   const liveRatings = ratings.map(row => ({ ...row }));
   const changedRatings = new Set();
@@ -127,20 +146,10 @@ function slapsPlanLegacyPlayerChange({ mode, matches, ratings, players = [], sou
   }
   try {
     for (const id of [...removed].sort((a, b) => a - b)) applyMatch(id, null);
-    for (const row of moving) {
+    for (const { row, patch, reassignsResult } of patchedMatches) {
       const id = Number(row.match_id);
-      if (removed.has(id)) continue;
-      const patch = identityPatch(row);
-      if (!['player1', 'player2', 'winner'].some(field => field in patch)) {
-        Object.assign(liveMatches.get(id), patch);
-        continue;
-      }
-      const edited = { ...row, ...patch };
-      const [first, second, winner] = ['player1', 'player2', 'winner'].map(field => key(edited[field]));
-      if (!first || !second || first === second || ![first, second].includes(winner)) {
-        fail(`Match #${id} has saved players or a winner that need checking before this merge.`, 'unverified_history');
-      }
-      applyMatch(id, patch);
+      if (reassignsResult) applyMatch(id, patch);
+      else Object.assign(liveMatches.get(id), patch);
     }
     if (sourceRating && (!/^(?:\d+)$/.test(String(sourceRating.games_played)) ||
         Number(liveRating(sourceKey).games_played) !== 0)) {
@@ -151,7 +160,24 @@ function slapsPlanLegacyPlayerChange({ mode, matches, ratings, players = [], sou
     result.blocked = error.message;
     result.changesElo = false;
     result.playerUpdates = [];
+    const savedInteger = value => (typeof value === 'number' || typeof value === 'string' && value.trim()) &&
+      Number.isSafeInteger(Number(value));
+    if (!removed.size && savedInteger(targetRating?.elo) && savedInteger(targetRating?.games_played) &&
+        Number(targetRating.games_played) >= 0) {
+      result.canPreserveElo = true;
+      result.preservedElo = { elo: Number(targetRating.elo), games_played: Number(targetRating.games_played) };
+      if (preserveElo) {
+        // The catalogue links the names. The original matches, snapshots and
+        // both players' saved rating rows remain in place.
+        result.can_commit = true;
+        result.preservingElo = true;
+        result.blocked = null;
+      }
+    }
     return result;
+  }
+  if (preserveElo) {
+    fail('This merge can now be verified. Preview the recalculated Elo before saving.', 'stale_preview');
   }
 
   for (const row of ordered) {

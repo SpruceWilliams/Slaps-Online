@@ -416,10 +416,9 @@ function recordedScore(value) {
   return value === "" || value == null ? "—" : value;
 }
 
-function renderHistoricalMatch(parent, match, title, flagMap) {
+function renderHistoricalMatch(parent, match, flagMap) {
   const card = add(parent, "article", undefined, "historical-match");
   const header = add(card, "header", undefined, "historical-match-heading");
-  if (title) add(header, "h4", title);
   if (match.match_id != null && match.match_id !== "") recordLink(header, match, "Match #" + match.match_id);
   const players = add(card, "ul", undefined, "historical-match-players");
   const outcome = singlePlayoffResult([match]);
@@ -461,7 +460,7 @@ function renderTaggedPlayoffs(matches, flagMap, excluded = new Set()) {
     const section = add(parent, "section");
     add(section, "h3", label);
     const cards = add(section, "div", undefined, "competition-sections");
-    for (const match of rounds.get(stage)) renderHistoricalMatch(cards, match, null, flagMap);
+    for (const match of rounds.get(stage)) renderHistoricalMatch(cards, match, flagMap);
   }
   return rounds;
 }
@@ -475,7 +474,8 @@ function sameRecordedPlayer(a, b) {
 function singlePlayoffResult(rows) {
   if (rows?.length !== 1) return null;
   const [match] = rows;
-  if (match.match_id == null || !String(match.match_id).trim()) return null;
+  if (!match || (match.status && match.status !== "accepted") ||
+      match.match_id == null || !String(match.match_id).trim()) return null;
   const sides = [historicalPlayer(match, 1), historicalPlayer(match, 2)];
   if (sides.some(player => !String(player.name || "").trim()) || sameRecordedPlayer(...sides)) return null;
   const winner = { id: match.winner_id, name: match.winner || "" };
@@ -540,22 +540,35 @@ function renderHistoricalGroups(matches, flagMap) {
     ]));
 }
 
+function renderHistoricalRound(parent, label, matches, flagMap, cardsClass = "competition-sections") {
+  const section = add(parent, "section", undefined, "historical-bracket-round");
+  add(section, "h3", label);
+  const cards = add(section, "div", undefined, cardsClass);
+  for (const match of matches) renderHistoricalMatch(cards, match, flagMap);
+  return section;
+}
+
 function renderHistoricalCompetition(event, matches, flagMap) {
-  const history = event.historical_bracket;
+  const history = event.historical_bracket || {};
+  const quarters = history.quarter_finals || [];
+  const semis = history.semifinals || [];
+  const placements = history.placements || [];
   const context = byId("competition-context");
   const date = formatDate(event.date);
   if (date) add(context, "p", date, "muted");
   const nav = add(context, "nav", undefined, "historical-navigation");
   nav.setAttribute("aria-label", "Tournament results");
-  for (const [target, label] of [["competition-bracket", "Knockout bracket"], ["competition-final", "Final standings"],
-    ["competition-groups", "Group stage"], ["completed-results-title", "All results"]]) {
+  const links = [["competition-bracket", "Knockout bracket"], ["competition-groups", "Group stage"]];
+  if (placements.length) links.splice(1, 0, ["competition-final", "Final standings"]);
+  if (matches.length) links.push(["completed-results-title", "All results"]);
+  for (const [target, label] of links) {
     add(nav, "a", label).href = "#" + target;
   }
 
-  const semis = history.semifinals || [];
-  const excluded = new Set([...(history.excluded_match_ids || []), ...[...semis, history.final, history.third_place]
-    .filter(Boolean).map(match => match.match_id)].map(String));
-  const groupMatches = matches.filter(match => !excluded.has(String(match.match_id)) && !recordedPlayoffStages.has(match.stage));
+  const bracketMatches = [...quarters, ...semis, history.final, history.third_place].filter(Boolean);
+  const excluded = new Set([...(history.excluded_match_ids || []), ...bracketMatches.map(match => match.match_id)].map(String));
+  const groupMatches = matches.filter(match => (!match.status || match.status === "accepted") &&
+    !excluded.has(String(match.match_id)) && !recordedPlayoffStages.has(match.stage));
   byId("groups-title").textContent = "Group stage";
   byId("competition-groups").hidden = false;
   renderHistoricalGroups(groupMatches, flagMap);
@@ -565,22 +578,27 @@ function renderHistoricalCompetition(event, matches, flagMap) {
 
   byId("competition-bracket").hidden = false;
   byId("bracket-navigation").hidden = true;
-  const path = add(byId("bracket-rounds"), "div", undefined, "historical-bracket-path");
-  const semifinals = add(path, "section", undefined, "historical-bracket-round");
-  add(semifinals, "h3", "Semi-finals");
-  const semifinalCards = add(semifinals, "div", undefined, "historical-semifinals");
-  semis.forEach((match, index) => renderHistoricalMatch(semifinalCards, match, "Semi-final " + (index + 1), flagMap));
-  const final = add(path, "section", undefined, "historical-bracket-round historical-final");
-  add(final, "h3", "Championship");
-  const finalCard = add(final, "div", undefined, "historical-final-card");
-  if (history.final) renderHistoricalMatch(finalCard, history.final, "Final", flagMap);
-  if (history.third_place) {
-    const bronze = add(byId("bracket-rounds"), "section", undefined, "historical-bracket-round historical-bronze");
-    add(bronze, "h3", "Third-place playoff");
-    renderHistoricalMatch(bronze, history.third_place, "Third place", flagMap);
+  const bracket = byId("bracket-rounds");
+  const final = history.final;
+  let laterRounds = bracket;
+  if (quarters.length) {
+    const quarterPath = semis.length || final ? add(bracket, "div", undefined, "historical-bracket-quarter-path") : bracket;
+    renderHistoricalRound(quarterPath, "Quarter-finals", quarters, flagMap);
+    if (quarterPath !== bracket) laterRounds = add(quarterPath, "div", undefined, "historical-bracket");
   }
+  const semifinalWinners = semis.map(match => singlePlayoffResult([match])?.winner).filter(Boolean);
+  const connected = semis.length === 2 && semifinalWinners.length === 2 && singlePlayoffResult([final]) &&
+    semis.every(match => formatDate(match.date) <= formatDate(final.date)) &&
+    [1, 2].every(side => semifinalWinners.filter(winner => sameRecordedPlayer(winner, historicalPlayer(final, side))).length === 1);
+  const path = semis.length && final ? add(laterRounds, "div", undefined, "historical-bracket-path") : laterRounds;
+  if (semis.length) renderHistoricalRound(path, "Semi-finals", semis, flagMap, connected ? "historical-semifinals" : undefined);
+  if (final) renderHistoricalRound(path, "Final", [final], flagMap, connected ? "historical-final-card" : undefined);
+  if (history.third_place) {
+    renderHistoricalRound(bracket, "Third-place playoff", [history.third_place], flagMap).classList.add("historical-bronze");
+  }
+  if (!bracketMatches.length) add(bracket, "p", "No matches are available to show in the bracket yet.", "muted");
 
-  renderHistoricalPlacements(history.placements || [], flagMap, history.world_championship);
+  renderHistoricalPlacements(placements, flagMap, history.world_championship === true);
 }
 
 function isScorecard(event) {
@@ -1065,8 +1083,9 @@ function renderCompetitionPage(event, compMatches, players) {
   }
   const name = event?.name || compMatches[0].competition_name || reference;
   title.textContent = name;
-  const historical = !!event?.historical_bracket;
-  const managed = event?.managed || event?.format;
+  const managed = event?.managed === true;
+  const historicalLeague = !managed && event?.format === "league";
+  const historical = !historicalLeague && (!!event?.historical_bracket || (!managed && event?.format === "league_knockout"));
   const flagMap = buildFlagMap([...players, ...(event?.participants || [])]);
   byId("groups-title").textContent = "Group standings";
   byId("final-title").textContent = "Final standings";
@@ -1077,7 +1096,14 @@ function renderCompetitionPage(event, compMatches, players) {
   else if (managed) renderManagedCompetition(event, flagMap);
   else {
     if (event?.date) add(byId("competition-context"), "p", formatDate(event.date), "muted");
-    renderTaggedPlacements(renderTaggedPlayoffs(compMatches, flagMap), flagMap);
+    if (!historicalLeague) {
+      const rounds = renderTaggedPlayoffs(compMatches, flagMap);
+      if (Array.isArray(event?.recorded_placements)) {
+        renderHistoricalPlacements(event.recorded_placements, flagMap, event.world_championship === true, "Recorded placements");
+      } else {
+        renderTaggedPlacements(rounds, flagMap);
+      }
+    }
   }
 
   for (const fixture of document.querySelectorAll("[data-fixture-id]")) {

@@ -52,6 +52,12 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: .9rem var(--round-gap);
 }
+.historical-bracket-quarter-path {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.15rem;
+  align-items: start;
+}
 .competition-page .historical-bracket .historical-bracket-round {
   display: grid;
   grid-template-rows: auto 1fr;
@@ -59,7 +65,7 @@
   padding: 0;
   border: 0;
 }
-.historical-bracket-round h3, .historical-match h4 { margin: 0; }
+.historical-bracket-round h3 { margin: 0; }
 .historical-semifinals {
   --semis-gap: .65rem;
   position: relative;
@@ -132,6 +138,10 @@
 
 @media (max-width: 640px) {
   .historical-bracket-path { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (min-width: 900px) {
+  .historical-bracket-quarter-path { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
 }
 
 @media (max-width: 760px) {

@@ -8,8 +8,8 @@
   <link rel="stylesheet" href="styles.css?v=results-speed-1">
   <link rel="stylesheet" href="forms.css">
   <script src="js/config.js?v=results-speed-1" defer></script>
-  <script src="js/api.js?v=results-speed-1" defer></script>
-  <script src="js/admin.js?v=legacy-admin-2" defer></script>
+  <script src="js/api.js?v=legacy-merge-1" defer></script>
+  <script src="js/admin.js?v=legacy-merge-1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -174,6 +174,39 @@
       <section id="admin-competitions" class="card admin-editor" aria-labelledby="competitions-heading" hidden>
         <h2 id="competitions-heading" tabindex="-1">Competitions</h2>
         <p class="muted" id="competition-management-status" hidden></p>
+        <form id="competition-edit" method="post">
+          <fieldset id="competition-edit-controls" class="entry-section">
+            <legend>Edit a historical competition</legend>
+            <div class="form-grid">
+              <label class="form-field">Competition <select id="edit-competition-source" required></select></label>
+              <label class="form-field">Format
+                <select id="edit-competition-format" required>
+                  <option value="">Choose a format</option>
+                  <option value="league">League</option>
+                  <option value="league_knockout">League and knockout rounds</option>
+                </select>
+              </label>
+            </div>
+            <label class="check-field"><input id="edit-world-championship" type="checkbox" aria-describedby="world-championship-format"> World Championship</label>
+            <small id="world-championship-format" class="muted">Available with the league and knockout format.</small>
+            <section id="competition-history" aria-labelledby="competition-history-title" hidden>
+              <h3 id="competition-history-title">Recorded matches</h3>
+              <label class="form-field">Find a match
+                <input id="competition-history-filter" type="search" placeholder="Player, match ID or date" aria-controls="competition-history-list">
+              </label>
+              <div id="competition-history-list" class="admin-list"></div>
+              <nav id="competition-history-pages" class="form-actions" aria-label="Competition result pages" hidden>
+                <button id="competition-history-previous" type="button" aria-label="Previous recorded matches">Previous</button>
+                <span id="competition-history-range" class="muted" role="status"></span>
+                <button id="competition-history-next" type="button" aria-label="Next recorded matches">Next</button>
+              </nav>
+            </section>
+            <div class="form-actions">
+              <span id="competition-stage-count" class="muted" role="status"></span>
+              <button id="preview-competition-edit" type="submit" disabled>Preview competition changes</button>
+            </div>
+          </fieldset>
+        </form>
         <form id="competition-rename" method="post">
           <fieldset id="competition-rename-controls" class="entry-section">
             <legend>Rename competition</legend>
@@ -188,10 +221,17 @@
           <fieldset id="competition-merge-controls" class="entry-section">
             <legend>Merge competitions</legend>
             <div class="form-grid">
-              <label class="form-field">Duplicate competition <select id="merge-competition-source" required></select></label>
               <label class="form-field">Competition to keep <select id="merge-competition-target" required></select></label>
+              <label class="form-field">Filter competitions to merge
+                <input id="merge-competition-filter" type="search" aria-controls="merge-competition-sources">
+              </label>
             </div>
-            <button type="submit">Preview competition merge</button>
+            <div id="merge-competition-sources" class="event-player-list admin-list" role="group" aria-label="Competitions to merge"></div>
+            <p id="merge-competition-empty" class="muted" hidden>No competitions match your search.</p>
+            <div class="form-actions">
+              <span id="merge-competition-count" role="status" class="muted"></span>
+              <button id="preview-competition-merge" type="submit" disabled>Preview competition merge</button>
+            </div>
           </fieldset>
         </form>
       </section>
@@ -221,6 +261,7 @@
           </div>
         </details>
         <p id="manage-preview-message" class="muted" hidden></p>
+        <p id="preserve-elo-warning" class="status-message" hidden></p>
         <form id="resolve-management" method="post" hidden>
           <fieldset id="manage-resolution-controls" class="entry-section">
             <legend>Resolve conflicting results</legend>
@@ -229,6 +270,7 @@
           </fieldset>
         </form>
         <div class="form-actions">
+          <button id="preview-preserve-elo" type="button" hidden>Preview merge keeping saved Elo</button>
           <button id="apply-management" class="button button-primary" type="button" hidden>Confirm change</button>
           <button id="cancel-management" class="text-button" type="button">Close preview</button>
         </div>

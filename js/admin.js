@@ -20,11 +20,21 @@
   const management = byId("manage-preview");
   const manageTitle = byId("manage-preview-title");
   const manageApply = byId("apply-management");
+  const preserveElo = byId("preview-preserve-elo");
   const profilePicker = byId("manage-player");
   const profileName = byId("manage-player-name");
   const nationality = byId("manage-player-nationality");
   const playerChoosers = [profilePicker, byId("merge-player-source"), byId("merge-player-target")];
-  const competitionChoosers = [byId("rename-competition-source"), byId("merge-competition-source"), byId("merge-competition-target")];
+  const competitionRename = byId("rename-competition-source");
+  const competitionTarget = byId("merge-competition-target");
+  const competitionFilter = byId("merge-competition-filter");
+  const competitionSources = byId("merge-competition-sources");
+  const historicalCompetition = byId("edit-competition-source");
+  const historicalFormat = byId("edit-competition-format");
+  const worldChampionship = byId("edit-world-championship");
+  const historicalFilter = byId("competition-history-filter");
+  const historicalPrevious = byId("competition-history-previous");
+  const historicalNext = byId("competition-history-next");
   window.Slaps?.populateNationalities?.(nationality);
   const status = byId("admin-status");
   const fields = editor.elements;
@@ -41,12 +51,16 @@
   const stageLabel = value => window.Slaps?.stageLabel(value) || "";
   const stage = getField("stage");
   const pageSize = 30;
+  const competitionFormats = new Map([["league", "League"], ["league_knockout", "League and knockout rounds"]]);
   let ready = false;
   let busy = false;
   let token = "";
   let matches = [];
   let players = new Map();
   let competitions = new Map();
+  let competitionSourceRows = [];
+  let historicalPage = 0;
+  const historicalStages = new Map();
   let activePanel = "results";
   let page = 0;
   let selected = null;
@@ -88,9 +102,11 @@
     byId("player-edit-controls").disabled = manageLocked || players.size === 0;
     byId("player-merge-controls").disabled = manageLocked || players.size < 2;
     byId("competition-rename-controls").disabled = manageLocked || competitions.size === 0;
+    byId("competition-edit-controls").disabled = manageLocked || competitions.size === 0;
     byId("competition-merge-controls").disabled = manageLocked || competitions.size < 2;
     byId("manage-resolution-controls").disabled = manageLocked;
     manageApply.disabled = manageLocked;
+    preserveElo.disabled = manageLocked;
     byId("cancel-management").disabled = busy;
     byId("preview-player-edit").disabled = !players.has(profilePicker.value);
     for (const edit of resultList.querySelectorAll("button")) edit.disabled = busy || refreshRequired;
@@ -263,6 +279,7 @@
     page = 0;
     refreshRequired = false;
     search.value = "";
+    competitionFilter.value = "";
     closeEditor();
     clearManagementPreview();
     fillManagement({});
@@ -293,10 +310,7 @@
     selected = match;
     openedFrom = opener;
     const kind = matchType(match.match_type);
-    const originalStage = clean(match.stage);
-    stage.replaceChildren(new Option("Stage not recorded", ""), ...stageChoices.map(([value, label]) => new Option(label, value)));
-    if (originalStage && !stageLabel(originalStage)) stage.add(new Option(originalStage, originalStage));
-    stage.value = originalStage;
+    fillStages(stage, clean(match.stage));
     byId("edit-match-type").textContent = types[kind] || match.match_type || "Unspecified";
     getField("date").value = day(match);
     for (const field of ["player1", "player2", "referee", "competition_name", ...scores]) getField(field).value = clean(match[field]);
@@ -354,6 +368,123 @@
     picker.value = options.some(([value]) => value === preferred) ? preferred : "";
   }
 
+  function fillStages(select, original) {
+    select.replaceChildren(new Option("Stage not recorded", ""), ...stageChoices.map(([value, label]) => new Option(label, value)));
+    if (original && !stageChoices.some(([value]) => value === original)) select.add(new Option(original, original));
+    select.value = original;
+  }
+
+  function showHistoricalChanges() {
+    const saved = competitions.get(historicalCompetition.value);
+    worldChampionship.disabled = !saved || historicalFormat.value !== "league_knockout";
+    if (worldChampionship.disabled) worldChampionship.checked = false;
+    const count = historicalStages.size;
+    const hasChanges = count > 0 || historicalFormat.value !== clean(saved?.format) || worldChampionship.checked !== (saved?.world_championship === true);
+    byId("competition-stage-count").textContent = count ? `${count} ${count === 1 ? "stage change" : "stage changes"}` : "";
+    byId("preview-competition-edit").disabled = !saved || !competitionFormats.has(historicalFormat.value) || !hasChanges;
+  }
+
+  function renderHistoricalMatches() {
+    const source = key(historicalCompetition.value);
+    const term = key(historicalFilter.value);
+    const found = source ? matches.filter(match => key(match.competition_name) === source &&
+      key(["#" + match.match_id, day(match), match.player1, match.player2, match.winner, stageLabel(match.stage) || match.stage].join(" ")).includes(term)) : [];
+    historicalPage = Math.min(historicalPage, Math.max(0, Math.ceil(found.length / pageSize) - 1));
+    const start = historicalPage * pageSize;
+    const end = Math.min(start + pageSize, found.length);
+    const rows = found.slice(start, end).map(match => {
+      const row = document.createElement("div");
+      row.className = "admin-row";
+      const details = document.createElement("div");
+      const names = document.createElement("strong");
+      names.textContent = `${match.player1} vs ${match.player2}`;
+      const context = document.createElement("small");
+      context.className = "muted";
+      context.textContent = ["#" + match.match_id, day(match), match.winner && "Winner: " + match.winner].filter(Boolean).join(" · ");
+      details.append(names, context);
+      const label = document.createElement("label");
+      label.className = "form-field";
+      label.textContent = "Stage";
+      const select = document.createElement("select");
+      select.setAttribute("aria-label", `Stage for match ${match.match_id}, ${names.textContent}`);
+      const original = clean(match.stage);
+      fillStages(select, original);
+      const id = String(match.match_id);
+      if (historicalStages.has(id)) select.value = historicalStages.get(id).stage;
+      select.addEventListener("change", () => {
+        if (select.value === original) historicalStages.delete(id);
+        else historicalStages.set(id, { match_id: match.match_id, stage: select.value });
+        showHistoricalChanges();
+      });
+      label.append(select);
+      row.append(details, label);
+      return row;
+    });
+    if (!rows.length) {
+      const message = document.createElement("p");
+      message.className = "muted";
+      message.textContent = term ? "No recorded matches match your search." : "No matches are recorded for this competition.";
+      rows.push(message);
+    }
+    byId("competition-history-list").replaceChildren(...rows);
+    byId("competition-history-pages").hidden = found.length <= pageSize;
+    byId("competition-history-range").textContent = found.length ? `Showing ${start + 1}–${end} of ${found.length}` : "";
+    historicalPrevious.disabled = start === 0;
+    historicalNext.disabled = end === found.length;
+  }
+
+  function loadHistoricalCompetition() {
+    const saved = competitions.get(historicalCompetition.value);
+    historicalStages.clear();
+    historicalPage = 0;
+    historicalFilter.value = "";
+    historicalFormat.value = competitionFormats.has(saved?.format) ? saved.format : "";
+    worldChampionship.checked = saved?.world_championship === true;
+    historicalFormat.disabled = !saved;
+    byId("competition-history").hidden = !saved;
+    renderHistoricalMatches();
+    showHistoricalChanges();
+  }
+
+  function selectedCompetitions() {
+    return competitionSourceRows.filter(({ checkbox }) => checkbox.checked).map(({ checkbox }) => checkbox.value);
+  }
+
+  function updateCompetitionSources() {
+    const term = key(competitionFilter.value);
+    const target = competitionTarget.value;
+    let visible = false;
+    for (const { checkbox, label } of competitionSourceRows) {
+      checkbox.disabled = checkbox.value === target;
+      if (checkbox.disabled) checkbox.checked = false;
+      label.hidden = checkbox.disabled || !key(checkbox.value).includes(term);
+      visible ||= !label.hidden;
+    }
+    const count = selectedCompetitions().length;
+    byId("merge-competition-empty").hidden = visible || !competitionSourceRows.length;
+    byId("merge-competition-count").textContent = count ? `${count} ${count === 1 ? "competition" : "competitions"} selected` : "Choose competitions to merge.";
+    byId("preview-competition-merge").disabled = !target || !count;
+  }
+
+  function fillCompetitionSources(options) {
+    const checked = new Set(selectedCompetitions());
+    competitionSourceRows = options.map(([value, title]) => {
+      const label = document.createElement("label");
+      label.className = "check-field";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.value = value;
+      checkbox.checked = checked.has(value);
+      checkbox.addEventListener("change", updateCompetitionSources);
+      const text = document.createElement("span");
+      text.textContent = title;
+      label.append(checkbox, text);
+      return { checkbox, label };
+    });
+    competitionSources.replaceChildren(...competitionSourceRows.map(({ label }) => label));
+    updateCompetitionSources();
+  }
+
   function playerNationality(player) {
     const current = clean(player?.nationality);
     if (/^[a-z]{2}$/i.test(current)) {
@@ -395,7 +526,8 @@
       return [name, name + suffix];
     });
     for (const picker of playerChoosers) fillPicker(picker, names, "Choose a player");
-    for (const picker of competitionChoosers) fillPicker(picker, competitionsWithCounts, "Choose a competition");
+    for (const picker of [competitionRename, competitionTarget, historicalCompetition]) fillPicker(picker, competitionsWithCounts, "Choose a competition");
+    fillCompetitionSources(competitionsWithCounts);
     for (const [id, supported, size, singular] of [
       ["player-management-status", Array.isArray(result.players), players.size, "player"],
       ["competition-management-status", Array.isArray(result.competitions), competitions.size, "competition"]
@@ -405,7 +537,8 @@
         `The live service did not provide ${singular} management data.`;
       message.hidden = !message.textContent;
     }
-    byId("rename-competition-name").value = competitionChoosers[0].value;
+    byId("rename-competition-name").value = competitionRename.value;
+    loadHistoricalCompetition();
     loadPlayerDetails();
   }
 
@@ -431,28 +564,53 @@
       const country = window.Slaps?.countryName?.(change.nationality) || change.nationality;
       return summary + (country ? ` Set nationality to ${country}.` : " Clear the recorded nationality.");
     }
+    if (change.kind === "competition_merge") {
+      const count = change.sources.length;
+      const names = change.sources.join(" · ");
+      return `Merge ${count} ${count === 1 ? "competition" : "competitions"} into ${change.target}. ` +
+        (count <= 3 && names.length <= 120 ? `Selected competitions · ${names}.` : `${change.target} will remain.`);
+    }
+    if (change.kind === "competition_edit") {
+      const count = change.stages.length;
+      return [`Set ${change.source} to ${competitionFormats.get(change.format)}.`,
+        change.world_championship ? "Mark as the World Championship." : "World Championship designation off.",
+        count ? `${count} match ${count === 1 ? "stage" : "stages"} will be updated.` : ""].filter(Boolean).join(" ");
+    }
     return change.kind === "competition_rename" ? `Rename ${change.source} to ${change.target}.` :
       `Merge ${change.source} into ${change.target}. ${change.target} will remain.`;
   }
 
-  function renderManagementDetails(result) {
-    const affected = Array.isArray(result.affectedMatches) ? result.affectedMatches : [];
+  function renderManagementDetails(result, change) {
+    const affected = new Map((Array.isArray(result.affectedMatches) ? result.affectedMatches : []).map(match => [String(match.match_id), match]));
+    const stageEdits = new Map(change.kind === "competition_edit" ? change.stages.map(item => [String(item.match_id), item.stage]) : []);
+    const savedStages = new Map();
+    if (stageEdits.size) {
+      for (const match of matches) {
+        const id = String(match.match_id);
+        if (!stageEdits.has(id)) continue;
+        savedStages.set(id, match.stage);
+        if (!affected.has(id)) affected.set(id, match);
+      }
+    }
     const removals = Array.isArray(result.removedMatchIds) ? [...new Set(result.removedMatchIds.map(clean).filter(Boolean))] : [];
     const ratings = Array.isArray(result.ratingChanges) ? result.ratingChanges : [];
     for (const [name, rows, label] of [
-      ["match", affected, "Affected matches"], ["removal", removals, "Matches to remove"], ["rating", ratings, "Elo changes"]
+      ["match", [...affected.values()], "Affected matches"], ["removal", removals, "Matches to remove"], ["rating", ratings, "Elo changes"]
     ]) {
       const details = byId(`manage-${name}-details`);
       details.hidden = !rows.length;
       details.open = false;
       byId(`manage-${name}-details-label`).textContent = `${label} (${rows.length})`;
     }
-    byId("manage-match-list").replaceChildren(...affected.map(match => {
+    byId("manage-match-list").replaceChildren(...[...affected.values()].map(match => {
       const item = document.createElement("li");
       const id = clean(match.match_id);
       const participants = [clean(match.player1), clean(match.player2)].filter(Boolean).join(" vs ");
+      const before = Object.hasOwn(match, "previous_stage") ? match.previous_stage : savedStages.get(id);
+      const after = Object.hasOwn(match, "previous_stage") && Object.hasOwn(match, "stage") ? match.stage : stageEdits.get(id);
+      const stageChange = stageEdits.has(id) ? `Stage ${displayValue("stage", before)} → ${displayValue("stage", after)}` : "";
       item.textContent = [id && "#" + id, day(match), participants, clean(match.winner) && "Winner: " + match.winner,
-        clean(match.competition_name)].filter(Boolean).join(" · ");
+        clean(match.competition_name), stageChange].filter(Boolean).join(" · ");
       return item;
     }));
     byId("manage-removal-list").textContent = removals.map(id => "#" + id).join(", ");
@@ -471,22 +629,29 @@
     clearManagementPreview();
     say("Preparing preview…");
     const result = await protectedRequest("admin_manage_preview", { change });
-    const confirmation = typeof result.confirmation === "string" && !result.blocked ? result.confirmation : "";
-    managementPreview = { change, confirmation };
+    const playerMerge = change.kind === "player_merge";
+    const keepElo = playerMerge && change.preserve_elo === true;
+    const standing = result.preservedElo;
+    const savedElo = clean(standing?.elo);
+    const savedGames = clean(standing?.games_played);
+    const validStanding = savedElo && Number.isFinite(Number(savedElo)) && /^\d+$/.test(savedGames);
+    const confirmation = typeof result.confirmation === "string" && !result.blocked && (!keepElo || validStanding) ? result.confirmation : "";
+    const offerPreserve = playerMerge && !keepElo && !confirmation && result.canPreserveElo === true && validStanding;
+    managementPreview = { change, confirmation, offerPreserve };
     manageOpener = opener;
     const titles = { player_edit: "Review player changes", player_merge: "Review player merge",
-      competition_rename: "Review competition rename", competition_merge: "Review competition merge" };
-    manageTitle.textContent = titles[change.kind];
+      competition_rename: "Review competition rename", competition_merge: "Review competition merge", competition_edit: "Review competition changes" };
+    manageTitle.textContent = keepElo ? "Review merge keeping saved Elo" : titles[change.kind];
     byId("manage-preview-summary").textContent = description(change);
     const count = Number(result.matchCount);
     const matchesAffected = result.matchCount != null && result.matchCount !== "" && Number.isSafeInteger(count) && count >= 0 ?
       `${count} ${count === 1 ? "match" : "matches"} affected.` : "";
-    byId("manage-preview-impact").textContent = [matchesAffected, ratingsEffect(result.ratingsChanged)].filter(Boolean).join(" ");
-    renderManagementDetails(result);
+    byId("manage-preview-impact").textContent = [matchesAffected, keepElo ? "" : ratingsEffect(result.ratingsChanged)].filter(Boolean).join(" ");
+    renderManagementDetails(result, change);
     const conflicts = byId("manage-conflicts");
     conflicts.replaceChildren();
     let anyConflict = false;
-    if (!confirmation && change.kind === "player_merge" && Array.isArray(result.conflicts)) {
+    if (!confirmation && playerMerge && Array.isArray(result.conflicts)) {
       for (const conflict of result.conflicts) {
         const options = Array.isArray(conflict.options) ? conflict.options : [];
         const label = document.createElement(options.length ? "label" : "p");
@@ -513,8 +678,14 @@
     message.textContent = clean(result.message) || (confirmation ? "" : resolutionFields.length ?
       "Choose how to handle these results, then request a new preview." : "The service could not verify this change. Refresh the lists before trying again.");
     message.hidden = !message.textContent;
+    const warning = byId("preserve-elo-warning");
+    warning.hidden = !(keepElo || offerPreserve);
+    warning.textContent = validStanding ? `The combined results will appear on ${change.target}’s profile. ` +
+      `${change.target} keeps ${savedElo} Elo and ${savedGames} rated ${Number(savedGames) === 1 ? "match" : "matches"}. ` +
+      "Each retained match keeps its recorded Elo snapshot." : "The kept profile’s saved Elo and rated match count could not be verified.";
+    preserveElo.hidden = !offerPreserve;
     manageApply.hidden = !confirmation;
-    manageApply.textContent = change.kind.endsWith("merge") ? "Merge" : "Save changes";
+    manageApply.textContent = keepElo ? "Merge and keep saved Elo" : change.kind.endsWith("merge") ? "Merge" : "Save changes";
     management.hidden = false;
     say("");
     manageTitle.focus();
@@ -599,11 +770,24 @@
       }
       return { kind, player_name: player.player_name, new_name: name, nationality: nationality.value };
     }
+    if (kind === "competition_edit") {
+      const source = historicalCompetition.value;
+      const format = historicalFormat.value;
+      if (!competitions.has(source) || !competitionFormats.has(format)) throw new Error("Choose a competition and its format.");
+      return { kind, source, format, world_championship: format === "league_knockout" && worldChampionship.checked,
+        stages: [...historicalStages.values()] };
+    }
+    if (kind === "competition_merge") {
+      const target = competitionTarget.value;
+      const sources = selectedCompetitions().filter(name => name !== target && competitions.has(name));
+      if (!competitions.has(target) || !sources.length) throw new Error("Choose a competition to keep and at least one other competition to merge.");
+      return { kind, sources, target };
+    }
     const playerMerge = kind === "player_merge";
     const rename = kind === "competition_rename";
     const choices = playerMerge ? players : competitions;
-    const [source, target] = rename ? [competitionChoosers[0].value, clean(byId("rename-competition-name").value)] :
-      (playerMerge ? playerChoosers : competitionChoosers).slice(1).map(picker => picker.value);
+    const [source, target] = rename ? [competitionRename.value, clean(byId("rename-competition-name").value)] :
+      playerChoosers.slice(1).map(picker => picker.value);
     if (!choices.has(source) || !target || (!rename && !choices.has(target))) {
       throw new Error(rename ? "Choose a competition and enter its new name." : "Choose both records before requesting a merge preview.");
     }
@@ -664,11 +848,20 @@
     if (preview) void perform(() => applyConfirmed("admin_apply", preview, preview.remove ? "Result deleted." : "Result updated."));
   });
   profilePicker.addEventListener("change", loadPlayerDetails);
-  competitionChoosers[0].addEventListener("change", () => { byId("rename-competition-name").value = competitionChoosers[0].value; });
-  for (const kind of ["player_edit", "player_merge", "competition_rename", "competition_merge"]) {
+  competitionRename.addEventListener("change", () => { byId("rename-competition-name").value = competitionRename.value; });
+  competitionFilter.addEventListener("input", updateCompetitionSources);
+  competitionTarget.addEventListener("change", updateCompetitionSources);
+  historicalCompetition.addEventListener("change", loadHistoricalCompetition);
+  historicalFormat.addEventListener("change", showHistoricalChanges);
+  worldChampionship.addEventListener("change", showHistoricalChanges);
+  historicalFilter.addEventListener("input", () => { historicalPage = 0; renderHistoricalMatches(); });
+  historicalPrevious.addEventListener("click", () => { historicalPage--; renderHistoricalMatches(); if (historicalPrevious.disabled) historicalNext.focus(); });
+  historicalNext.addEventListener("click", () => { historicalPage++; renderHistoricalMatches(); if (historicalNext.disabled) historicalPrevious.focus(); });
+  for (const kind of ["player_edit", "player_merge", "competition_edit", "competition_rename", "competition_merge"]) {
     const form = byId(kind.replace("_", "-"));
-    form.addEventListener("input", () => clearManagementPreview());
-    form.addEventListener("change", () => clearManagementPreview());
+    const clearOnEdit = event => { if (event.target !== competitionFilter && event.target !== historicalFilter) clearManagementPreview(); };
+    form.addEventListener("input", clearOnEdit);
+    form.addEventListener("change", clearOnEdit);
     form.addEventListener("submit", event => {
       event.preventDefault();
       if (!refreshRequired) void perform(() => previewManagement(readManagement(kind), event.submitter));
@@ -681,11 +874,17 @@
     const resolutions = Object.fromEntries(resolutionFields.map(([id, select]) => [id, select.value]));
     void perform(() => previewManagement({ ...change, resolutions: { ...change.resolutions, ...resolutions } }));
   });
+  preserveElo.addEventListener("click", () => {
+    if (managementPreview?.offerPreserve) {
+      const change = { ...managementPreview.change, preserve_elo: true };
+      void perform(() => previewManagement(change));
+    }
+  });
   manageApply.addEventListener("click", () => {
     if (managementPreview?.confirmation) {
       const { change, confirmation } = managementPreview;
-      const success = { player_edit: "Player updated.", player_merge: "Player profiles merged.",
-        competition_rename: "Competition renamed.", competition_merge: "Competitions merged." }[change.kind];
+      const success = { player_edit: "Player updated.", player_merge: change.preserve_elo ? "Player profiles merged with saved Elo retained." : "Player profiles merged.",
+        competition_edit: "Competition updated.", competition_rename: "Competition renamed.", competition_merge: "Competitions merged." }[change.kind];
       void perform(() => applyConfirmed("admin_manage_apply", { change, confirmation }, success));
     }
   });

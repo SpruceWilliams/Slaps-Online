@@ -82,7 +82,7 @@
 
   async function getLegacyReads() {
     if (!legacyReads) {
-      legacyReads = import("./legacy-read.js?v=results-speed-1")
+      legacyReads = import("./legacy-read.js?v=legacy-merge-1")
         .then(() => {
           let storage;
           try { storage = window.sessionStorage; }
@@ -92,7 +92,7 @@
             window.performance?.getEntriesByType?.("navigation")?.[0]?.type === "reload";
           const sheetId = window.API.SHEET_ID;
           const readSheet = sheetId ? async action => {
-            const { readSlapsLegacySheet } = await import("./legacy-sheet.js?v=results-speed-1");
+            const { readSlapsLegacySheet } = await import("./legacy-sheet.js?v=legacy-merge-1");
             return readSlapsLegacySheet(action, { sheetId });
           } : undefined;
           return window.createSlapsLegacyReads(read, { storage, endpoint: window.API.BASE, refresh, requireApi, readSheet });

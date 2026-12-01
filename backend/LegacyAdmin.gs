@@ -58,14 +58,15 @@ function slapsLegacyAdminPost(e, openWorkbook) {
             slapsLegacyAdminFail_(plan.message, 'stale_preview');
           }
           return { message: plan.message, blocked: plan.blocked, conflicts: plan.conflicts, matchCount: plan.matchCount,
-            affectedMatches: plan.affectedMatches };
+            affectedMatches: plan.affectedMatches, canPreserveElo: plan.canPreserveElo, preservedElo: plan.preservedElo };
         }
         const confirmation = slapsLegacyAdminDigest(JSON.stringify([request.token, request.change, matches.rows,
           ratings.rows, [...catalogue.entries.values()]]));
-        const matchCount = plan.matchUpdates.length + plan.removedMatchIds.length;
+        const matchCount = plan.matchCount ?? (plan.matchUpdates.length + plan.removedMatchIds.length);
         if (request.action === 'admin_manage_preview') {
           return { confirmation, message: plan.message, matchCount, ratingsChanged: plan.ratingsChanged,
-            removedMatchIds: plan.removedMatchIds, ratingChanges: plan.ratingChanges, affectedMatches: plan.affectedMatches };
+            removedMatchIds: plan.removedMatchIds, ratingChanges: plan.ratingChanges, affectedMatches: plan.affectedMatches,
+            preservedElo: plan.preservedElo };
         }
         slapsLegacyAdminConfirm_(request.confirmation, confirmation);
         slapsLegacyAdminCommit_(workbook, matches, ratings, plan, catalogue);
@@ -278,7 +279,8 @@ function slapsLegacyAdminCommit_(workbook, matches, ratings, plan, catalogue) {
       if (!change.row) removed.push(previous.index);
       else {
         const { kind, name, nationality, aliases } = change.row;
-        const values = [kind, name, nationality, JSON.stringify(aliases)];
+        const settings = slapsLegacyCompetitionSettings_(change.row);
+        const values = [kind, name, nationality, JSON.stringify(settings.format ? { aliases, ...settings } : aliases)];
         if (previous) values.forEach((value, column) => writeCell(directoryId, previous.index, column, slapsLegacyAdminCell_(value)));
         else inserted.push(values);
       }

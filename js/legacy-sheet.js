@@ -116,12 +116,16 @@ export const readSlapsLegacySheet = (function () {
     const names = new Set();
     return rows.map(row => {
       const normalized = row.kind + ':' + key(row.name);
-      const aliases = row.aliases ? JSON.parse(row.aliases) : [];
+      const saved = row.aliases ? JSON.parse(row.aliases) : [];
+      const aliases = Array.isArray(saved) ? saved : saved?.aliases;
+      const settings = Array.isArray(saved) ? {} : { format: saved?.format, world_championship: saved?.world_championship };
       requireValue(['player', 'competition'].includes(row.kind) && key(row.name) && !names.has(normalized) &&
         (row.nationality === '' || /^[A-Z]{2}$/.test(row.nationality)) &&
-        Array.isArray(aliases) && aliases.every(alias => typeof alias === 'string'));
+        Array.isArray(aliases) && aliases.every(alias => typeof alias === 'string') && (Array.isArray(saved) ||
+          (row.kind === 'competition' && ['league', 'league_knockout'].includes(settings.format) &&
+            typeof settings.world_championship === 'boolean' && (settings.format === 'league_knockout' || !settings.world_championship))));
       names.add(normalized);
-      return { ...row, aliases };
+      return { ...row, aliases, ...settings };
     });
   }
 

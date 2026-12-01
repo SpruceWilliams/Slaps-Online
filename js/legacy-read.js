@@ -2,15 +2,16 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
   const lists = new Map();
   const sheetLists = new Map();
   const cacheAge = 60000;
-  const cachePrefix = 'slaps-legacy-results-v4:' + endpoint + ':';
+  const cachePrefix = 'slaps-legacy-results-v6:' + endpoint + ':';
   const requireApiKey = cachePrefix + 'after-write';
   const publicFields = {
-    matches: ('match_id date player1 player2 winner player1_games player2_games player1_slaps player2_slaps ' +
+    matches: ('match_id date status player1 player2 winner player1_games player2_games player1_slaps player2_slaps ' +
       'player1_yellow player1_red player2_yellow player2_red referee match_type competition_name stage elo_applied ' +
       'p1_elo_before p2_elo_before p1_elo_after p2_elo_after p1_elo_delta p2_elo_delta').split(' '),
     ratings: ['player_name', 'elo', 'games_played', 'flag', 'form5'],
-    player_details: ['player_name', 'nationality', 'aliases'],
-    competition_aliases: ['name', 'aliases']
+    player_details: ['player_name', 'nationality', 'aliases', 'elo', 'games_played'],
+    player_links: ['player_name', 'aliases'],
+    competition_aliases: ['name', 'aliases', 'format', 'world_championship']
   };
   let matchSource;
   let normalizedMatches;
@@ -57,6 +58,15 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
   }
 
   async function loadRows(action) {
+    if (action === 'player_links') {
+      if (readSheet && !bypassSheet) {
+        try {
+          const directory = await sheetRows('directory_rows');
+          return directory.filter(row => row.kind === 'player').map(({ name, aliases }) => ({ player_name: name, aliases }));
+        } catch { /* Use the authoritative player directory if the direct projection fails. */ }
+      }
+      return optionalRows('player_details');
+    }
     if (readSheet && !bypassSheet) {
       try {
         if (action === 'matches') {
@@ -73,15 +83,17 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
         if (action === 'player_details' || action === 'competition_aliases') {
           const directory = sheetRows('directory_rows');
           if (action === 'competition_aliases') {
-            return (await directory).filter(row => row.kind === 'competition' && row.aliases.length)
-              .map(({ name, aliases }) => ({ name, aliases }));
+            return (await directory).filter(row => row.kind === 'competition')
+              .map(({ name, aliases, format, world_championship }) => ({ name, aliases, format, world_championship }));
           }
           const [ratings, entries] = await Promise.all([sheetRows('rating_rows'), directory]);
           const players = new Map(ratings.map(row => [key(row.player_name),
-            { player_name: text(row.player_name), nationality: country(row.flag), aliases: [] }]));
+            { player_name: text(row.player_name), nationality: country(row.flag), aliases: [],
+              elo: row.elo, games_played: row.games_played }]));
           for (const entry of entries) {
             if (entry.kind === 'player') {
-              players.set(key(entry.name), { player_name: players.get(key(entry.name))?.player_name || entry.name,
+              const saved = players.get(key(entry.name));
+              players.set(key(entry.name), { ...saved, player_name: saved?.player_name || entry.name,
                 nationality: country(entry.nationality), aliases: entry.aliases });
             }
           }
@@ -162,6 +174,39 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     return rows(action).catch(() => []);
   }
 
+  async function playerLinks() {
+    const links = new Map();
+    for (const row of await optionalRows('player_links')) {
+      const target = text(row.player_name);
+      if (!target) continue;
+      for (const alias of aliasesOf(row.aliases)) {
+        const source = key(alias);
+        if (source !== key(target)) links.set(source, !links.has(source) || links.get(source) === target ? target : null);
+      }
+    }
+    return links;
+  }
+
+  function projectedMatch(row, links) {
+    const first = links.get(key(row.player1));
+    const second = links.get(key(row.player2));
+    const winner = links.get(key(row.winner));
+    const referee = links.get(key(row.referee));
+    if (!first && !second && !winner && !referee) return row;
+    if (key(first || row.player1) === key(second || row.player2)) return row;
+    const projected = { ...row };
+    for (const [side, name] of [[1, first], [2, second]]) {
+      if (!name) continue;
+      projected['player' + side] = projected['player' + side + '_id'] = name;
+      projected['p' + side + '_recorded_as'] = row['player' + side];
+      projected['p' + side + '_linked_elo_before'] = row['p' + side + '_elo_before'];
+      for (const field of ['before', 'after', 'delta']) projected['p' + side + '_elo_' + field] = '';
+    }
+    if (winner) projected.winner = projected.winner_id = winner;
+    if (referee) projected.referee = referee;
+    return projected;
+  }
+
   async function resolveRenamed(records, reference, action, nameField) {
     const direct = resolve(records, reference);
     const requested = key(reference);
@@ -218,25 +263,35 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
   }
 
   async function worldRankings(inactiveOnly) {
-    const [ratings, matches] = await Promise.all([latestRatings(), matchRows()]);
+    const [ratings, matches, links] = await Promise.all([latestRatings(), matchRows(), playerLinks()]);
     const dates = activityDates(matches);
-    return ratings.filter(row => isInactive(row.games_played, dates.get(row.player_name)) === inactiveOnly);
+    return ratings.filter(row => !links.get(key(row.player_name)) &&
+      isInactive(row.games_played, dates.get(row.player_name)) === inactiveOnly);
   }
 
   async function directory(includeRegistered = true) {
-    const [matches, ratings, registered, playerDetails] = await Promise.all([
-      matchRows(), latestRatings(), includeRegistered ? rows('players') : [], optionalRows('player_details')
+    const [matches, ratings, registered, playerDetails, links] = await Promise.all([
+      matchRows(), latestRatings(), includeRegistered ? rows('players') : [], optionalRows('player_details'), playerLinks()
     ]);
     const details = new Map(playerDetails.map(row => [text(row.player_name), row]).filter(([name]) => name));
     const names = new Set([...registered.map(text), ...ratings.map(row => row.player_name), ...details.keys()].filter(Boolean));
     const dates = activityDates(matches);
+    const linkedTargets = new Set([...links.values()].filter(Boolean));
+    const linkedMatches = new Map();
     let rank = 0;
-    const positions = new Map(ratings.map(row => {
+    const positions = new Map(ratings.filter(row => !links.get(key(row.player_name))).map(row => {
       const inactive = isInactive(row.games_played, dates.get(row.player_name));
       return [row.player_name, { row, inactive, rank: inactive ? null : ++rank }];
     }));
     const recorded = new Map();
     for (const row of matches) {
+      const projected = projectedMatch(row, links);
+      for (const side of [1, 2]) {
+        if (!projected['p' + side + '_recorded_as']) continue;
+        const target = projected['player' + side];
+        names.add(target);
+        linkedMatches.set(target, (linkedMatches.get(target) || 0) + 1);
+      }
       for (const name of new Set([row.player1, row.player2])) {
         if (!name) continue;
         names.add(name);
@@ -259,21 +314,23 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
         recorded.set(name, snapshot);
       }
     }
-    return [...names].sort((a, b) => a.localeCompare(b)).map(name => {
+    return [...names].filter(name => !links.get(key(name))).sort((a, b) => a.localeCompare(b)).map(name => {
       const position = positions.get(name);
       const rating = position?.row;
       const detail = details.get(name);
       const snapshot = recorded.get(name);
-      const count = snapshot?.count || 0;
+      const linkedRating = linkedTargets.has(name) ? number(detail?.elo) : null;
+      const count = (linkedRating === null ? null : number(detail?.games_played)) ?? snapshot?.count ?? 0;
       const recordedElo = snapshot?.unresolved ? null : snapshot?.elo ?? null;
       const form = snapshot?.form.sort((a, b) => b.id - a.id).slice(0, 5).map(row => row.outcome).join('') || '';
       const nationality = typeof detail?.nationality === 'string' ? country(detail.nationality) : rating?.flag || '';
-      return { id: name, name, aliases: aliasesOf(detail?.aliases), nationality, elo: rating?.elo ?? recordedElo,
+      return { id: name, name, aliases: aliasesOf(detail?.aliases), nationality, elo: rating?.elo ?? linkedRating ?? recordedElo,
         games_played: rating?.games_played ?? count, last_played: dates.get(name) || '', form5: rating?.form5 ?? form,
+        ...(linkedMatches.has(name) ? { linked_match_count: linkedMatches.get(name) } : {}),
         rank: position?.rank ?? null, ranked: position?.rank != null,
         rank_status: position?.inactive ? 'inactive' : rating ? 'ranked' : count >= 5 ? 'unavailable' : count ? 'unranked' : 'unrated',
         inactive: Boolean(position?.inactive), archived: false,
-        rating_source: rating ? 'current' : recordedElo === null ? '' : 'recorded', honours: [] };
+        rating_source: rating || linkedRating !== null ? 'current' : recordedElo === null ? '' : 'recorded', honours: [] };
     });
   }
 
@@ -301,6 +358,75 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     return [...events.values()].sort((a, b) => b.maxDate.localeCompare(a.maxDate) || a.name.localeCompare(b.name));
   }
 
+  function historicalResult(match, links) {
+    if (!match || !Number.isSafeInteger(Number(match.match_id)) || Number(match.match_id) < 1 || !day(match.date)) return null;
+    const identity = value => key(links.get(key(value)) || value);
+    const sides = [1, 2].map(side => ({
+      player_id: match['player' + side + '_id'] || match['player' + side],
+      name: match['player' + side]
+    }));
+    const ids = sides.map(player => identity(player.player_id));
+    if (!ids[0] || !ids[1] || !sides.every(player => text(player.name)) || ids[0] === ids[1]) return null;
+    const winner = ids.indexOf(identity(match.winner_id || match.winner));
+    return winner === -1 ? null : { match, winner: sides[winner], loser: sides[1 - winner], ids, date: day(match.date) };
+  }
+
+  function historicalBracket(matches, settings, links) {
+    const rounds = new Map([['quarter_final', []], ['semi_final', []], ['final', []], ['third_place', []]]);
+    for (const row of matches) {
+      if (row.status && row.status !== 'accepted') continue;
+      rounds.get(row.stage)?.push(projectedMatch(row, links));
+    }
+    const ordered = stage => rounds.get(stage).sort((a, b) =>
+      day(a.date).localeCompare(day(b.date)) || Number(a.match_id) - Number(b.match_id));
+    const quarter_finals = ordered('quarter_final');
+    const semifinals = ordered('semi_final');
+    const unique = stage => rounds.get(stage).length === 1 ? historicalResult(rounds.get(stage)[0], links) : null;
+    const recordedFinal = unique('final');
+    const bronze = unique('third_place');
+    const semis = semifinals.map(match => historicalResult(match, links));
+    const knownSemis = semis.filter(Boolean);
+    const distinctSemis = new Set(knownSemis.flatMap(semi => semi.ids)).size === knownSemis.length * 2;
+    const finalIsVerified = recordedFinal && knownSemis.length <= 2 && distinctSemis && knownSemis.every(semi =>
+      recordedFinal.ids.includes(key(semi.winner.player_id)) &&
+      !recordedFinal.ids.includes(key(semi.loser.player_id)) && semi.date <= recordedFinal.date);
+    const final = finalIsVerified ? recordedFinal : null;
+    const thirdIsVerified = final && bronze && bronze.ids.every(id => !final.ids.includes(id)) &&
+      semis.length === knownSemis.length && knownSemis.every(semi =>
+        bronze.ids.includes(key(semi.loser.player_id)) && semi.date <= bronze.date);
+    const third = thirdIsVerified ? bronze : null;
+    const podium = final ? [final.winner, final.loser, ...(third ? [third.winner] : [])] : [];
+    const placements = podium.map((player, index) => ({ place: index + 1, ...player }));
+    return { quarter_finals, semifinals, final: final?.match || null, third_place: third?.match || null, placements,
+      excluded_match_ids: [...quarter_finals, ...semifinals, final?.match, third?.match].filter(Boolean).map(match => Number(match.match_id)),
+      world_championship: settings?.world_championship === true };
+  }
+
+  function historicalHonours(matches, settings, links, playerId) {
+    const competitions = new Map();
+    for (const row of matches) {
+      const name = competitionName(row.competition_name);
+      if (!name) continue;
+      const id = key(name);
+      if (!competitions.has(id)) competitions.set(id, { name, matches: [] });
+      competitions.get(id).matches.push(row);
+    }
+    const settingsByName = new Map(settings.map(row => [key(row.name), row]));
+    const honours = [];
+    for (const [id, event] of competitions) {
+      const config = settingsByName.get(id);
+      if (config?.format === 'league' || !event.matches.some(row => row.stage === 'final')) continue;
+      const bracket = historicalBracket(event.matches, config, links);
+      const placement = bracket.placements.find(row => key(row.player_id) === key(playerId));
+      if (!placement) continue;
+      const titles = [bracket.world_championship ? 'World Champion' : 'Winner', 'Runner-up', 'Third place'];
+      honours.push({ event_id: event.name, event_name: event.name,
+        date: day(placement.place === 3 ? bracket.third_place.date : bracket.final.date),
+        place: placement.place, world_championship: bracket.world_championship, title: titles[placement.place - 1] });
+    }
+    return honours.sort((a, b) => b.date.localeCompare(a.date) || a.event_name.localeCompare(b.event_name));
+  }
+
   function playerHistory(matches, name) {
     const rank = { rank: null, rank_total: null, rank_status: 'unavailable', rank_reason: rankReason };
     const points = [];
@@ -308,6 +434,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     for (const row of matches) {
       if (!row.elo_applied || !day(row.date) || (row.player1 !== name && row.player2 !== name)) continue;
       const side = row.player1 === name ? 1 : 2;
+      if (row['p' + side + '_recorded_as']) continue;
       const before = number(row[`p${side}_elo_before`]);
       const elo = number(row[`p${side}_elo_after`]);
       const context = { date: row.date, match_id: row.match_id, opponent: row[`player${3 - side}`],
@@ -325,27 +452,53 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
       return limit(await worldRankings(action === 'inactive_rankings'), params.limit);
     }
     if (action === 'rookie_rankings') return limit(await rookieRankings(), params.limit);
-    if (action === 'players' || action === 'competitions') return limit(await rows(action), params.limit);
-    if (action === 'player_directory' || action === 'player_profile') {
+    if (action === 'players') {
+      const [registered, links] = await Promise.all([rows(action), playerLinks()]);
+      return limit([...new Set(registered.map(name => links.get(key(name)) || name))], params.limit);
+    }
+    if (action === 'competitions') return limit(await rows(action), params.limit);
+    if (action === 'player_profile') {
+      const [entries, matches, settings, links] = await Promise.all([
+        directory(), matchRows(), optionalRows('competition_aliases'), playerLinks()
+      ]);
+      const selected = resolve(entries, params.player || params.id || params.name);
+      return selected ? { ...selected, honours: historicalHonours(matches, settings, links, selected.id) } : null;
+    }
+    if (action === 'player_directory') {
       const entries = await directory();
       const reference = params.player || params.id || params.name;
       const selected = reference ? resolve(entries, reference) : null;
-      return action === 'player_profile' ? selected : reference ? (selected ? [selected] : []) : entries;
+      return reference ? (selected ? [selected] : []) : entries;
     }
-    if (action === 'events' || action === 'competition_options' || action === 'competition') {
+    if (action === 'competition') {
+      const [matches, settings, links] = await Promise.all([
+        matchRows(), optionalRows('competition_aliases'), playerLinks()
+      ]);
+      const event = await resolveRenamed(archive(matches), params.competition || params.id || params.name, 'competition_aliases', 'name');
+      if (!event) return null;
+      const config = settings.find(row => key(row.name) === key(event.name));
+      const format = ['league', 'league_knockout'].includes(config?.format) ? config.format : null;
+      const bracket = format === 'league' ? null :
+        historicalBracket(matches.filter(row => key(competitionName(row.competition_name)) === key(event.name)), config, links);
+      return { ...event, date: event.minDate, location: '', approved: [], managed: false,
+        ...(format ? { format } : {}), world_championship: config?.world_championship === true && format !== 'league',
+        historical_bracket: format === 'league_knockout' ? bracket : null,
+        recorded_placements: bracket?.placements ?? [] };
+    }
+    if (action === 'events' || action === 'competition_options') {
       const events = archive(await matchRows());
       if (action === 'events') return { upcoming: [], in_progress: [], past: events };
-      if (action === 'competition_options') return events.map(event => ({ id: event.id, name: event.name,
+      return events.map(event => ({ id: event.id, name: event.name,
         date: event.maxDate, managed: false, accepts_results: true, aliases: [], alias_ids: [] }));
-      const event = await resolveRenamed(events, params.competition || params.id || params.name, 'competition_aliases', 'name');
-      return event ? { ...event, date: event.minDate, location: '', approved: [], managed: false, historical_bracket: null } : null;
     }
     if (action === 'matches' || action === 'recent_matches' || action === 'player_history') {
-      const allRecords = await matchRows();
+      const [raw, links] = await Promise.all([matchRows(), playerLinks()]);
+      const allRecords = raw.map(row => projectedMatch(row, links));
       let records = allRecords;
       if (params.player || (action === 'player_history' && params.id)) {
         const names = [...new Set(records.flatMap(row => [row.player1, row.player2]).filter(Boolean))].map(id => ({ id }));
-        const selected = await resolveRenamed(names, params.player || params.id, 'player_details', 'player_name');
+        const requested = params.player || params.id;
+        const selected = await resolveRenamed(names, links.get(key(requested)) || requested, 'player_details', 'player_name');
         if (action === 'player_history') return playerHistory(records.slice().sort((a, b) =>
           day(a.date).localeCompare(day(b.date)) || Number(a.match_id) - Number(b.match_id)), selected?.id);
         records = selected ? records.filter(row => row.player1 === selected.id || row.player2 === selected.id) : [];
@@ -369,7 +522,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     try { if (readSheet) storage?.setItem(requireApiKey, String(Date.now() + cacheAge)); }
     catch { /* This instance still uses the original API after a write. */ }
     matchSource = normalizedMatches = undefined;
-    for (const action of ['ratings', 'matches', 'players', 'competitions', 'player_details', 'competition_aliases']) {
+    for (const action of ['ratings', 'matches', 'players', 'competitions', 'player_details', 'player_links', 'competition_aliases']) {
       try { storage?.removeItem(cachePrefix + action); }
       catch { /* A failed cache reset does not change the result of a submission. */ }
     }

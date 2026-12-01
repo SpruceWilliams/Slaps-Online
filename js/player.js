@@ -33,6 +33,10 @@
     return row.player1_id ? (row.player1_id === profile.id ? 1 : 2) : row.player1 === profile.name ? 1 : 2;
   }
 
+  function isProfileRating(row) {
+    return isRated(row) && !row[`p${side(row)}_recorded_as`];
+  }
+
   function won(row) {
     return row.winner_id ? row.winner_id === profile.id : row.winner === profile.name;
   }
@@ -63,6 +67,13 @@
       target.append(document.createTextNode(label));
     }
     target.hidden = !target.childNodes.length;
+    const linked = Number(profile.linked_match_count);
+    if (Number.isSafeInteger(linked) && linked > 0) {
+      const note = document.createElement('p');
+      note.className = 'muted profile-chart-note';
+      note.textContent = `${linked} ${linked === 1 ? 'match was' : 'matches were'} recorded under a linked name. Elo and its history use this profile’s saved ratings.`;
+      target.after(note);
+    }
   }
 
   function renderHonours() {
@@ -140,15 +151,18 @@
       result.yellows += points(row[`player${self}_yellow`]);
       result.reds += points(row[`player${self}_red`]);
       if (!isRated(row)) continue;
-      for (const elo of [rating(row[`p${self}_elo_before`]), rating(row[`p${self}_elo_after`])]) {
-        if (elo == null) continue;
-        result.peak = result.peak == null ? elo : Math.max(result.peak, elo);
-        result.low = result.low == null ? elo : Math.min(result.low, elo);
+      if (isProfileRating(row)) {
+        for (const elo of [rating(row[`p${self}_elo_before`]), rating(row[`p${self}_elo_after`])]) {
+          if (elo == null) continue;
+          result.peak = result.peak == null ? elo : Math.max(result.peak, elo);
+          result.low = result.low == null ? elo : Math.min(result.low, elo);
+        }
       }
-      const opposition = rating(row[`p${other}_elo_before`]);
+      const recordedAs = row[`p${other}_recorded_as`];
+      const opposition = rating(row[recordedAs ? `p${other}_linked_elo_before` : `p${other}_elo_before`]);
       if (opposition == null) continue;
-      if (win && (!result.best || opposition > result.best.elo)) result.best = { row, elo: opposition };
-      if (!win && (!result.worst || opposition < result.worst.elo)) result.worst = { row, elo: opposition };
+      if (win && (!result.best || opposition > result.best.elo)) result.best = { row, elo: opposition, recordedAs };
+      if (!win && (!result.worst || opposition < result.worst.elo)) result.worst = { row, elo: opposition, recordedAs };
     }
     return result;
   }
@@ -184,7 +198,9 @@
       ['Total for / against', values[0]], ['Share won', values[1]], ['Average per match for / against', values[2]]
     ])}</dl></section>`).join('')}</div>`;
 
-    const description = result => result ? `${rival(result.row).name} (${result.elo} Elo), ${when(result.row.date)}` : '—';
+    const description = result => result
+      ? `${rival(result.row).name} (${result.elo} Elo${result.recordedAs ? ', recorded as ' + result.recordedAs : ''}), ${when(result.row.date)}`
+      : '—';
     const longest = summary.longest;
     const bestRank = history?.best_rank;
     const best = bestRank ? `#${bestRank.rank} · ${when(bestRank.date)}` +
@@ -245,9 +261,11 @@
       const player = number => number === other && row[`player${number}`] ?
         `<a href="${escapeHtml(compareLink(rival(row).key))}">${escapeHtml(row[`player${number}`])}</a>` :
         escapeHtml(row[`player${number}`]);
+      const formerName = row[`p${side(row)}_recorded_as`];
+      const ratedLabel = isRated(row) ? formerName ? 'Rated under ' + formerName : 'Rated' : 'Unrated';
       return `<tr><td><span class="profile-result ${win ? 'win' : 'loss'}" aria-hidden="true">${win ? 'W' : 'L'}</span><span class="sr-only">${win ? 'Win' : 'Loss'}</span></td>
         <td><a href="${link}">${escapeHtml(when(row.date))}</a></td><td>${player(1)}</td><td>${value('player1_games')}</td><td>${value('player2_games')}</td>
-        <td>${player(2)}</td><td>${value('player1_slaps')}</td><td>${value('player2_slaps')}</td><td>${isRated(row) ? 'Rated' : 'Unrated'}</td></tr>`;
+        <td>${player(2)}</td><td>${value('player1_slaps')}</td><td>${value('player2_slaps')}</td><td>${escapeHtml(ratedLabel)}</td></tr>`;
     }).join('');
     target.innerHTML = `<div class="elo-table-wrapper" tabindex="0" role="region" aria-label="Player match results"><table class="elo-table">
       <thead><tr><th scope="col">Result</th><th scope="col">Date</th><th scope="col">Player 1</th><th scope="col">Rounds 1</th><th scope="col">Rounds 2</th>
@@ -279,7 +297,7 @@
     const grouped = new Map();
     for (const row of matches) {
       const date = day(row.date);
-      if (!shownDates.has(date) || !isRated(row)) continue;
+      if (!shownDates.has(date) || !isProfileRating(row)) continue;
       const position = time(date);
       if (!Number.isFinite(position) || new Date(position).toISOString().slice(0, 10) !== date) continue;
 
@@ -312,7 +330,7 @@
 
   function updateChart() {
     const previous = chart[index]?.date;
-    const shownDates = new Set(selectedMatches.filter(isRated).map(row => day(row.date)));
+    const shownDates = new Set(selectedMatches.filter(isProfileRating).map(row => day(row.date)));
     chart = ratingDays(shownDates);
     coordinates = [];
     const found = chart.findIndex(point => point.date === previous);
