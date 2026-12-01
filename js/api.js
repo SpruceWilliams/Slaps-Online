@@ -134,12 +134,19 @@
     }
   }
 
-  async function invalidateReads() {
+  function announceResultsChange() {
+    window.dispatchEvent(new Event("slaps:results-changed"));
+    try { localStorage.setItem("slaps:results-changed", String(Date.now())); }
+    catch { /* The next history refresh will still pick up the changes. */ }
+  }
+
+  async function invalidateReads({ announce = true } = {}) {
     cache.clear();
     if (window.API?.LEGACY) {
       const reader = await getLegacyReads().catch(() => null);
       reader?.clear();
     }
+    if (announce) announceResultsChange();
   }
 
   async function post(action, payload = {}) {
@@ -161,6 +168,7 @@
       } finally {
         // A timed-out submission may already be saved in the original ledger.
         reader?.clear();
+        announceResultsChange();
       }
     }
     const result = await request(url(action), {
@@ -169,6 +177,7 @@
     });
     if (!["admin_login", "admin_logout", "admin_state", "admin_preview_match"].includes(action)) {
       cache.clear();
+      if (action === "submit_match" || (action.startsWith("admin_") && !action.includes("preview"))) announceResultsChange();
     }
     return result;
   }

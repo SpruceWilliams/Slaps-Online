@@ -6,16 +6,17 @@
   <meta name="theme-color" content="#18362c">
   <title>Slaps Online | Rankings and match results</title>
   <link rel="icon" href="favicon.png" type="image/png" sizes="96x96">
-  <link rel="stylesheet" href="styles.css?v=public-audit-1">
+  <link rel="stylesheet" href="styles.css?v=predictor-1">
   <link rel="preconnect" href="https://docs.google.com" crossorigin>
   <link rel="preconnect" href="https://script.google.com" crossorigin>
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
   <link rel="modulepreload" href="js/legacy-read.js?v=public-audit-1">
   <link rel="modulepreload" href="js/legacy-sheet.js?v=public-audit-1">
   <script src="js/config.js?v=results-speed-1" defer></script>
-  <script src="js/api.js?v=public-audit-1" defer></script>
+  <script src="js/api.js?v=predictor-1" defer></script>
   <script src="js/ratings.js?v=legacy-rankings-2" defer></script>
-  <script src="js/index.js?v=public-audit-1" defer></script>
+  <script src="js/index.js?v=predictor-1" defer></script>
+  <script type="module" src="js/predictor.js?v=predictor-1"></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to content</a>
@@ -63,17 +64,27 @@
           <p id="player-status" class="muted directory-status" role="status">Includes inactive and unrated players.</p>
           <ul class="directory-list" id="player-results"></ul>
         </section>
-        <section class="card tool-card" aria-labelledby="predictor-title">
+        <section class="card tool-card" id="result-predictor" aria-labelledby="predictor-title">
           <h2 id="predictor-title">Result predictor</h2>
-          <p class="muted">Compare the win chances of players who have played at least one rated match.</p>
+          <p class="muted">Win chances from recorded Slaps results, including friendlies.</p>
           <div class="predictor-fields">
             <label for="predict-first">Player 1</label>
             <select id="predict-first"><option value="">Choose a player</option></select>
             <label for="predict-second">Player 2</label>
             <select id="predict-second"><option value="">Choose a player</option></select>
           </div>
-          <div id="predict-result" class="predict-result" role="status">Select two players to get started.</div>
-          <a class="link-soft" id="predict-comparison" href="h2h.html">Compare player stats →</a>
+          <p id="predict-status" class="predict-status muted" role="status">Select two players to get started.</p>
+          <button type="button" id="predict-retry" class="button button-secondary" hidden>Retry forecast</button>
+          <div id="predict-result" class="predict-result" hidden>
+            <div id="predict-odds" class="predict-odds" aria-live="polite"></div>
+            <div class="predict-bar" aria-hidden="true"><span id="predict-bar-first"></span></div>
+            <ul id="predict-factors" class="predict-factors"></ul>
+            <details class="predict-evidence">
+              <summary>Forecast stats</summary>
+              <div id="predict-stats"></div>
+            </details>
+            <a class="link-soft" id="predict-comparison" href="h2h.html">View head-to-head results →</a>
+          </div>
         </section>
       </div>
     </div>

@@ -281,8 +281,29 @@ fieldset { min-width: 0; }
 .directory-list .muted { flex-shrink: 0; font-size: .8rem; }
 .predictor-fields { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .45rem .6rem; }
 .predictor-fields label { font-size: .88rem; }
-.predict-result { margin: .65rem 0 .5rem; color: var(--muted); font-size: .92rem; }
-.predict-result p { margin: 0; color: var(--text); font-weight: 700; }
+.predict-status { margin: .65rem 0 .3rem; font-size: .9rem; }
+.predict-result { margin-top: .8rem; }
+.predict-odds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+.predict-team { display: flex; flex-direction: column; justify-content: space-between; }
+.predict-team:last-child { text-align: right; }
+.predict-team-name { font-size: .86rem; font-weight: 700; overflow-wrap: anywhere; }
+.predict-team strong { color: var(--green); font-size: 1.6rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.predict-team:last-child strong { color: var(--pink); }
+.predict-bar { height: .48rem; margin-top: .45rem; border-radius: 1rem; overflow: hidden; background: var(--pink); }
+.predict-bar span { display: block; height: 100%; background: var(--green); }
+.predict-factors { padding-inline-start: 1.15rem; margin: .65rem 0; font-size: .86rem; }
+.predict-factors li + li { margin-top: .25rem; }
+.predict-evidence { border-top: 1px solid var(--border); padding-block: .55rem .45rem; }
+.predict-evidence summary { font-weight: 700; cursor: pointer; }
+.predict-stat-table { table-layout: fixed; margin-top: .35rem; font-size: .83rem; }
+.predict-stat-table th, .predict-stat-table td {
+  padding: .35rem .15rem;
+  text-align: center;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.predict-stat-table td { font-variant-numeric: tabular-nums; }
+.predict-notes { margin-block: .45rem .15rem; font-size: .8rem; }
 .recent-match { border-top: 1px solid var(--border); padding: .62rem 0; }
 .recent-match-players { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: .5rem; }
 .recent-match-players > :last-child { text-align: right; }

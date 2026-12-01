@@ -2,13 +2,8 @@
   const query = document.getElementById("player-query");
   const playerResults = document.getElementById("player-results");
   const playerStatus = document.getElementById("player-status");
-  const firstSelect = document.getElementById("predict-first");
-  const secondSelect = document.getElementById("predict-second");
-  const prediction = document.getElementById("predict-result");
-  const predictionComparison = document.getElementById("predict-comparison");
   const dateFormat = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
   let directoryRequest;
-  let playerOptions = new Map();
 
   function element(tag, text, className) {
     const node = document.createElement(tag);
@@ -356,22 +351,11 @@
     return [elo === null ? "" : elo + (player.rating_source === "recorded" ? " recorded Elo" : " Elo"), label].filter(Boolean).join(" · ") || "Elo unavailable";
   }
 
-  function populatePredictor(players) {
-    const eligible = players.filter(player => !player.archived && Number(player.games_played) >= 1 && playerElo(player) !== null);
-    playerOptions = new Map(eligible.map(player => [String(player.id), player]));
-    for (const select of [firstSelect, secondSelect]) {
-      select.replaceChildren(new Option("Choose a player", ""));
-      for (const player of eligible) select.add(new Option(player.name, player.id));
-    }
-  }
-
   function loadDirectory() {
     if (!directoryRequest) {
       directoryRequest = window.Slaps.get("player_directory").then(players => {
         if (!Array.isArray(players)) throw new Error("Invalid directory");
-        const sorted = players.slice().sort((a, b) => a.name.localeCompare(b.name));
-        populatePredictor(sorted);
-        return sorted;
+        return players.slice().sort((a, b) => a.name.localeCompare(b.name));
       }).catch(error => {
         directoryRequest = undefined;
         throw error;
@@ -421,46 +405,7 @@
     }
   }
 
-  async function loadPredictor() {
-    if (playerOptions.size) return;
-    prediction.textContent = "Loading players…";
-    try {
-      await loadDirectory();
-      showPrediction();
-    } catch {
-      prediction.textContent = "Players could not be loaded. Focus a player field to try again.";
-    }
-  }
-
-  function showPrediction() {
-    const first = playerOptions.get(firstSelect.value);
-    const second = playerOptions.get(secondSelect.value);
-    const firstElo = playerElo(first);
-    const secondElo = playerElo(second);
-    const params = new URLSearchParams();
-    if (first) params.set("player1", first.id);
-    if (second && second.id !== first?.id) params.set("player2", second.id);
-    const comparison = params.toString();
-    predictionComparison.href = "h2h.html" + (comparison ? "?" + comparison : "");
-    if (!first || !second) {
-      prediction.textContent = playerOptions.size ? "Select two players to get started." : "No eligible players are available.";
-    } else if (first.id === second.id) {
-      prediction.textContent = "Choose two different players.";
-    } else {
-      const odds = 1 / (1 + 10 ** ((secondElo - firstElo) / 400));
-      const firstPercent = Math.round(odds * 1000) / 10;
-      prediction.replaceChildren(
-        element("p", first.name + " · " + firstPercent + "%"),
-        element("p", second.name + " · " + (100 - firstPercent).toFixed(1).replace(/\.0$/, "") + "%")
-      );
-    }
-  }
-
   query.addEventListener("input", searchPlayers);
-  for (const select of [firstSelect, secondSelect]) {
-    select.addEventListener("focus", loadPredictor);
-    select.addEventListener("change", showPrediction);
-  }
 
   loadRankings("elo-top", 6);
   const lowerSections = new Map([
