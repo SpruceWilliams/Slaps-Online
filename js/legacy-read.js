@@ -420,7 +420,25 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
       world_championship: settings?.world_championship === true };
   }
 
-  function historicalHonours(matches, settings, links, playerId) {
+  async function historicalLeaguePlacements(matches, links) {
+    // The historical League setting treats the archived results as the league table.
+    const results = matches.filter(row => !row.status || row.status === 'accepted')
+      .map(row => projectedMatch(row, links));
+    if (!results.length) return [];
+    const today = localDay();
+    let finished = '';
+    for (const match of results) {
+      const result = historicalResult(match, links);
+      if (!result || result.date > today) return [];
+      if (result.date > finished) finished = result.date;
+    }
+    const { computeStandings } = await import('./competition-standings.js?v=league-honours-1');
+    const leaders = computeStandings(results).filter(row => row.place <= 2);
+    return leaders.filter(row => leaders.filter(other => other.place === row.place).length === 1)
+      .map(row => ({ place: row.place, player_id: row.player, name: row.player, date: finished }));
+  }
+
+  async function historicalHonours(matches, settings, links, playerId) {
     const competitions = new Map();
     for (const row of matches) {
       const name = competitionName(row.competition_name);
@@ -433,14 +451,17 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     const honours = [];
     for (const [id, event] of competitions) {
       const config = settingsByName.get(id);
-      if (config?.format === 'league' || !event.matches.some(row => row.stage === 'final')) continue;
-      const bracket = historicalBracket(event.matches, config, links);
-      const placement = bracket.placements.find(row => key(row.player_id) === key(playerId));
+      const league = config?.format === 'league';
+      if (!league && !event.matches.some(row => row.stage === 'final')) continue;
+      const bracket = league ? null : historicalBracket(event.matches, config, links);
+      const placements = league ? await historicalLeaguePlacements(event.matches, links) : bracket.placements;
+      const placement = placements.find(row => key(row.player_id) === key(playerId));
       if (!placement) continue;
-      const titles = [bracket.world_championship ? 'World Champion' : 'Winner', 'Runner-up', 'Third place'];
+      const worldChampionship = bracket?.world_championship === true;
+      const titles = [worldChampionship ? 'World Champion' : 'Winner', 'Runner-up', 'Third place'];
+      const date = league ? placement.date : day(placement.place === 3 ? bracket.third_place.date : bracket.final.date);
       honours.push({ event_id: event.name, event_name: event.name,
-        date: day(placement.place === 3 ? bracket.third_place.date : bracket.final.date),
-        place: placement.place, world_championship: bracket.world_championship, title: titles[placement.place - 1] });
+        date, place: placement.place, world_championship: worldChampionship, title: titles[placement.place - 1] });
     }
     return honours.sort((a, b) => b.date.localeCompare(a.date) || a.event_name.localeCompare(b.event_name));
   }
@@ -582,7 +603,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
         directory(), matchRows(), optionalRows('competition_aliases'), playerLinks()
       ]);
       const selected = resolve(entries, params.player || params.id || params.name);
-      return selected ? { ...selected, honours: historicalHonours(matches, settings, links, selected.id) } : null;
+      return selected ? { ...selected, honours: await historicalHonours(matches, settings, links, selected.id) } : null;
     }
     if (action === 'player_directory') {
       const entries = await directory();
@@ -598,12 +619,13 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
       if (!event) return null;
       const config = settings.find(row => key(row.name) === key(event.name));
       const format = ['league', 'league_knockout'].includes(config?.format) ? config.format : null;
-      const bracket = format === 'league' ? null :
-        historicalBracket(matches.filter(row => key(competitionName(row.competition_name)) === key(event.name)), config, links);
+      const competitionMatches = matches.filter(row => key(competitionName(row.competition_name)) === key(event.name));
+      const bracket = format === 'league' ? null : historicalBracket(competitionMatches, config, links);
+      const placements = format === 'league' ? await historicalLeaguePlacements(competitionMatches, links) : bracket.placements;
       return { ...event, date: event.minDate, location: '', approved: [], managed: false,
         ...(format ? { format } : {}), world_championship: config?.world_championship === true && format !== 'league',
         historical_bracket: format === 'league_knockout' ? bracket : null,
-        recorded_placements: bracket?.placements ?? [] };
+        recorded_placements: placements };
     }
     if (action === 'events' || action === 'competition_options') {
       const events = archive(await matchRows());

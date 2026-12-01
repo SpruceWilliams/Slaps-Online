@@ -85,7 +85,7 @@
 
   async function getLegacyReads() {
     if (!legacyReads) {
-      legacyReads = import("./legacy-read.js?v=shared-audit-1")
+      legacyReads = import("./legacy-read.js?v=shared-audit-2")
         .then(() => {
           let storage;
           try { storage = window.sessionStorage; }
@@ -95,7 +95,7 @@
             window.performance?.getEntriesByType?.("navigation")?.[0]?.type === "reload";
           const sheetId = window.API.SHEET_ID;
           const readSheet = sheetId ? async action => {
-            const { readSlapsLegacySheet } = await import("./legacy-sheet.js?v=shared-audit-1");
+            const { readSlapsLegacySheet } = await import("./legacy-sheet.js?v=shared-audit-2");
             return readSlapsLegacySheet(action, { sheetId, usePlayedDate: window.API.MATCH_PLAYED_DATE === true });
           } : undefined;
           return window.createSlapsLegacyReads(read, { storage, endpoint: window.API.BASE, refresh, requireApi, readSheet });
@@ -151,12 +151,19 @@
     }
   }
 
-  async function invalidateReads() {
+  function announceResultsChange() {
+    window.dispatchEvent(new Event("slaps:results-changed"));
+    try { localStorage.setItem("slaps:results-changed", String(Date.now())); }
+    catch { /* The next history refresh will still pick up the changes. */ }
+  }
+
+  async function invalidateReads({ announce = true } = {}) {
     cache.clear();
     if (window.API?.LEGACY) {
       const reader = await getLegacyReads().catch(() => null);
       reader?.clear();
     }
+    if (announce) announceResultsChange();
   }
 
   async function post(action, payload = {}) {
@@ -178,6 +185,7 @@
       } finally {
         // A timed-out submission may already be saved in the original ledger.
         reader?.clear();
+        announceResultsChange();
       }
     }
     const result = await request(url(action), {
@@ -186,6 +194,7 @@
     });
     if (!["admin_login", "admin_logout", "admin_state", "admin_preview_match"].includes(action)) {
       cache.clear();
+      if (action === "submit_match" || (action.startsWith("admin_") && !action.includes("preview"))) announceResultsChange();
     }
     return result;
   }

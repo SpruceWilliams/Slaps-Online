@@ -118,8 +118,9 @@ function slapsManagedPodium_(view) {
   if (!completed || !recorded.has(view.winner.id) ||
       (view.format !== 'round_robin' && !games.some(fixture => fixture.stage === 'final'))) return [];
   const counted = place => view.final_standings.filter(row => row.rank === place).length === 1;
-  return view.final_standings.filter(row => [1, 2, 3].includes(row.rank) && counted(row.rank) && recorded.has(row.id) &&
-    (view.format === 'round_robin' || row.rank !== 3 || games.some(fixture => fixture.stage === 'third_place' && fixture.winner_id === row.id)))
+  const places = view.format === 'round_robin' ? [1, 2] : [1, 2, 3];
+  return view.final_standings.filter(row => places.includes(row.rank) && counted(row.rank) && recorded.has(row.id) &&
+    (row.rank !== 3 || games.some(fixture => fixture.stage === 'third_place' && fixture.winner_id === row.id)))
     .map(row => ({ player_name: row.name, event_id: view.id, event_name: view.name, date: completed, place: row.rank,
       world_championship: view.world_championship,
       title: row.rank === 1 && view.world_championship ? 'World Champion' : ['Winner', 'Runner-up', 'Third place'][row.rank - 1] }));

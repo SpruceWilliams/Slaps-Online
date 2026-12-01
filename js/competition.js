@@ -1,12 +1,7 @@
+import { computeStandings, isTrue, toNum } from "./competition-standings.js?v=league-honours-1";
+
 const { escapeHtml } = window.Slaps;
 
-function isTrue(v) {
-  return v === true || String(v).toLowerCase() === "true";
-}
-function toNum(v) {
-  const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
-}
 function formatDate(value) {
   const day = String(value || "");
   return day.match(/^\d{4}-\d{2}-\d{2}/)?.[0] || day;
@@ -22,39 +17,6 @@ function materializeFlags(container) {
     else spot.remove();
   }
 }
-
-function expectedScore(Rp, Ropp) {
-  return 1 / (1 + Math.pow(10, (Ropp - Rp) / 400));
-}
-
-// Solve Rp s.t. sum expected = observed
-function performanceRating(opponentRatings, observedScores) {
-  // Use only valid opponent ratings (>0)
-  const pairs = opponentRatings
-    .map((r, i) => ({ r: Number(r), s: Number(observedScores[i]) }))
-    .filter(x => Number.isFinite(x.r) && x.r > 0 && Number.isFinite(x.s));
-
-  if (!pairs.length) return null;
-
-  const Rs = pairs.map(x => x.r);
-  const Ss = pairs.map(x => x.s);
-
-  const n = Ss.length;
-  const S = Ss.reduce((a, b) => a + b, 0);
-  const Ravg = Rs.reduce((a, b) => a + b, 0) / n;
-
-  // Laplace smoothing to avoid p=0 or p=1 infinities (important for small n)
-  const p = (S + 0.5) / (n + 1); // always in (0,1)
-
-  // Elo logistic inverse: D = -400*log10(1/p - 1)
-  const D = -400 * Math.log10(1 / p - 1);
-
-  // Optional: clamp to avoid silly extremes in tiny samples
-  const perf = Ravg + D;
-  const clamp = 800; // you can use 600 if you want it tighter
-  return Math.max(Ravg - clamp, Math.min(Ravg + clamp, perf));
-}
-
 
 function buildFlagMap(ratings) {
   const map = Object.create(null);
@@ -88,119 +50,6 @@ function computeCompetitionStats(compMatches) {
   };
 }
 
-function computeStandings(compMatches) {
-  // per player aggregates
-  const agg = Object.create(null); // name -> stats
-
-  function ensure(p) {
-    if (!agg[p]) {
-      agg[p] = {
-        player: p,
-        matches: 0,
-        wins: 0,
-        losses: 0,
-        gamesFor: 0,
-        gamesAgainst: 0,
-        slapsFor: 0,
-        slapsAgainst: 0,
-        yellow: 0,
-        red: 0,
-        eloDelta: 0,
-        oppRatings: [],
-        scores: [],
-        results: [] // for the “chess-results style” card
-      };
-    }
-    return agg[p];
-  }
-
-  compMatches.forEach((m, idx) => {
-    const p1 = m.player1;
-    const p2 = m.player2;
-    const w = m.winner;
-
-    const s1 = ensure(p1);
-    const s2 = ensure(p2);
-
-    const p1win = (w === p1);
-    const p2win = (w === p2);
-
-    // If you ever have draws, set score = 0.5 accordingly
-    const p1Score = p1win ? 1 : 0;
-    const p2Score = p2win ? 1 : 0;
-
-    // Elo delta (rated matches only)
-    if (isTrue(m.elo_applied)) {
-    s1.eloDelta += toNum(m.p1_elo_delta);
-    s2.eloDelta += toNum(m.p2_elo_delta);
-    }
-
-
-    // opponent rating before match (rated matches only are meaningful)
-    const p1OppR = toNum(m.p2_elo_before);
-    const p2OppR = toNum(m.p1_elo_before);
-
-    // update p1
-    s1.matches++;
-    s1.wins += p1win ? 1 : 0;
-    s1.losses += p1win ? 0 : 1;
-    s1.gamesFor += toNum(m.player1_games);
-    s1.gamesAgainst += toNum(m.player2_games);
-    s1.slapsFor += toNum(m.player1_slaps);
-    s1.slapsAgainst += toNum(m.player2_slaps);
-    s1.yellow += toNum(m.player1_yellow);
-    s1.red += toNum(m.player1_red);
-    if (isTrue(m.elo_applied)) { s1.oppRatings.push(p1OppR); s1.scores.push(p1Score); }
-    s1.results.push({
-        no: idx + 1,
-        date: m.date,
-        opp: p2,
-        oppRating: isTrue(m.elo_applied) ? p1OppR : null,
-        res: p1win ? "W" : "L",
-        games: `${toNum(m.player1_games)}–${toNum(m.player2_games)}`,
-        slaps: `${toNum(m.player1_slaps)}–${toNum(m.player2_slaps)}`,
-        eloDelta: isTrue(m.elo_applied) ? toNum(m.p1_elo_delta) : null
-    });
-
-    // update p2
-    s2.matches++;
-    s2.wins += p2win ? 1 : 0;
-    s2.losses += p2win ? 0 : 1;
-    s2.gamesFor += toNum(m.player2_games);
-    s2.gamesAgainst += toNum(m.player1_games);
-    s2.slapsFor += toNum(m.player2_slaps);
-    s2.slapsAgainst += toNum(m.player1_slaps);
-    s2.yellow += toNum(m.player2_yellow);
-    s2.red += toNum(m.player2_red);
-    if (isTrue(m.elo_applied)) { s2.oppRatings.push(p2OppR); s2.scores.push(p2Score); }
-    s2.results.push({
-        no: idx + 1,
-        date: m.date,
-        opp: p1,
-        oppRating: isTrue(m.elo_applied) ? p2OppR : null,
-        res: p2win ? "W" : "L",
-        games: `${toNum(m.player2_games)}–${toNum(m.player1_games)}`,
-        slaps: `${toNum(m.player2_slaps)}–${toNum(m.player1_slaps)}`,
-        eloDelta: isTrue(m.elo_applied) ? toNum(m.p2_elo_delta) : null
-    });
-  });
-
-  // compute perf rating
-  Object.values(agg).forEach(s => {
-    s.perf = performanceRating(s.oppRatings, s.scores);
-  });
-
-  // sort standings: wins desc, then perf desc, then games share desc
-  return Object.values(agg).sort((a, b) => {
-    if (b.wins !== a.wins) return b.wins - a.wins;
-    const bp = (b.perf ?? -1e9), ap = (a.perf ?? -1e9);
-    if (bp !== ap) return bp - ap;
-    const aShare = (a.gamesFor + a.gamesAgainst) ? a.gamesFor / (a.gamesFor + a.gamesAgainst) : 0;
-    const bShare = (b.gamesFor + b.gamesAgainst) ? b.gamesFor / (b.gamesFor + b.gamesAgainst) : 0;
-    return bShare - aShare;
-  });
-}
-
 function renderSummary(compName, stats) {
   const el = document.getElementById("compSummary");
   const longest = stats.longestByGames
@@ -223,7 +72,7 @@ function renderSummary(compName, stats) {
   `;
 }
 
-function renderStandings(standings, flagMap) {
+function renderStandings(standings, flagMap, league) {
   const el = document.getElementById("compStandings");
   el.innerHTML = `
     <div class="elo-table-wrapper">
@@ -245,7 +94,7 @@ function renderStandings(standings, flagMap) {
         <tbody>
           ${standings.map((s, i) => `
             <tr>
-              <td>${i + 1}</td>
+              <td>${league ? s.place : i + 1}</td>
                 <td>
                 <span data-country-flag="${escapeHtml(flagMap[s.player])}"></span>
                 <a class="player-link" href="player.html?player=${encodeURIComponent(s.player)}">${escapeHtml(s.player)}</a>
@@ -1162,7 +1011,9 @@ function renderCompetitionPage(event, compMatches, players) {
   else if (managed) renderManagedCompetition(event, flagMap);
   else {
     if (event?.date) add(byId("competition-context"), "p", formatDate(event.date), "muted");
-    if (!historicalLeague) {
+    if (historicalLeague) {
+      renderHistoricalPlacements(event.recorded_placements || [], flagMap, false, "Recorded placements");
+    } else {
       const rounds = renderTaggedPlayoffs(compMatches, flagMap);
       if (Array.isArray(event?.recorded_placements)) {
         renderHistoricalPlacements(event.recorded_placements, flagMap, event.world_championship === true, "Recorded placements");
@@ -1188,9 +1039,10 @@ function renderCompetitionPage(event, compMatches, players) {
   byId("competition-results").hidden = false;
   byId("compStandingsTitle").textContent = managed || historical ? "Player performance" : "Standings";
   const stats = computeCompetitionStats(compMatches);
-  const standings = computeStandings(compMatches);
+  const tableMatches = historicalLeague ? compMatches.filter(match => !match.status || match.status === "accepted") : compMatches;
+  const standings = computeStandings(tableMatches);
   renderSummary(name, stats);
-  renderStandings(standings, flagMap);
+  renderStandings(standings, flagMap, historicalLeague);
   renderAllMatches(compMatches);
   renderPlayerCards(standings, flagMap);
   materializeFlags(byId("competition-results"));
