@@ -4,10 +4,12 @@ The Admin page uses the same Apps Script URL and spreadsheet as the public site.
 
 ## Apps Script setup
 
-Keep a versioned copy of the untouched original deployment (version 27). Add the three `.gs` files here to the same Apps Script project and enable the Google Sheets advanced service, v4. For `Code.gs`, use the following hooks in the existing handlers.
+Keep a versioned copy of the untouched original deployment (version 27). Add the `.gs` files here to the same Apps Script project and enable the Google Sheets advanced service, v4. For `Code.gs`, use the following hooks in the existing handlers.
 
 - In `doGet`, after defining `action`, return `slapsLegacyAdminStatus()` for `admin_status`.
+- In `doGet`, after opening the original workbook, return `slapsLegacyPublicPlayers(ss)` for `player_details` and `slapsLegacyPublicCompetitionAliases(ss)` for `competition_aliases`.
 - At the beginning of `doPost`, if the request contains `admin_payload`, return `slapsLegacyAdminPost(e, openWorkbook)`. Pass a function for `openWorkbook` that opens the same spreadsheet as the original handler.
+- In the public submission path of `doPost`, call `slapsLegacyResolveSubmissionAliases(ss, data)` after opening the original workbook and before handling Elo or appending the row.
 - In `getNextMatchId`, include `slapsLegacyLastAssignedMatchId()` when finding the highest ID, including when there are no matches. This keeps deleted result IDs reserved.
 
 Set the `SLAPS_ADMIN_VERIFIER` Script Property to the existing verifier format, 16 random bytes as lowercase hex, followed by `:` and the lowercase hex SHA-256 of `salt:password`. Enter the password in the admin setup helper to generate this value. Keep both the password and verifier out of Git and the Sheet. Replacing the verifier invalidates existing admin sessions.
@@ -17,6 +19,8 @@ Update the existing web app deployment to a new version. Check `?action=admin_st
 ## Corrections and recovery
 
 An admin previews each edit or deletion before applying it. The preview expires if results or ratings change. Metadata edits preserve saved ratings. Changes that affect ratings are allowed when the affected sequence can be verified against the original ledger. A date move that would reorder a player's rated matches is held for manual review.
+
+**Players** edits names and nationality or merges two profiles. **Competitions** renames and combines event labels. Old names continue to work as aliases in the `slaps_directory` sheet. The player merge preview requires a choice for any duplicate or self-match and reports when the original history cannot verify the recalculated ratings. Tournament stages are editable from **Results**.
 
 Sheets applies each approved correction as one batch. Previous match and rating values are saved in the hidden `slaps_admin_history` sheet alongside the affected IDs. It contains result data from the workbook and no login credentials. Keep the workbook backup and the archive when reviewing or reversing a correction.
 

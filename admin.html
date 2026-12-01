@@ -8,8 +8,8 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="forms.css">
   <script src="js/config.js?v=legacy-rankings-2" defer></script>
-  <script src="js/api.js?v=legacy-rankings-2" defer></script>
-  <script src="js/admin.js?v=legacy-admin-1" defer></script>
+  <script src="js/api.js?v=legacy-admin-2" defer></script>
+  <script src="js/admin.js?v=legacy-admin-2" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -53,14 +53,20 @@
     </form>
 
     <section id="admin-dashboard" class="stack" hidden>
-      <section class="card" aria-labelledby="results-heading">
-        <div class="admin-toolbar">
-          <h2 id="results-heading" tabindex="-1">Results</h2>
-          <div class="form-actions">
-            <button class="text-button" id="admin-refresh" type="button">Refresh results</button>
-            <button class="text-button" id="admin-logout" type="button">Sign out</button>
-          </div>
+      <div class="admin-toolbar">
+        <nav id="admin-tabs" class="form-actions" aria-label="Admin areas">
+          <button class="button" type="button" data-panel="results" aria-controls="admin-results" aria-pressed="true">Results</button>
+          <button class="button" type="button" data-panel="players" aria-controls="admin-players" aria-pressed="false">Players</button>
+          <button class="button" type="button" data-panel="competitions" aria-controls="admin-competitions" aria-pressed="false">Competitions</button>
+        </nav>
+        <div class="form-actions">
+          <button class="text-button" id="admin-refresh" type="button">Refresh lists</button>
+          <button class="text-button" id="admin-logout" type="button">Sign out</button>
         </div>
+      </div>
+      <div id="admin-results" class="admin-panel">
+      <section class="card" aria-labelledby="results-heading">
+        <h2 id="results-heading" tabindex="-1">Results</h2>
         <label class="form-field">Find a result
           <input id="result-filter" type="search" placeholder="Player, competition, match ID or date" aria-controls="result-list">
         </label>
@@ -132,6 +138,101 @@
           </div>
         </section>
       </form>
+      </div>
+
+      <section id="admin-players" class="card admin-editor" aria-labelledby="players-heading" hidden>
+        <h2 id="players-heading" tabindex="-1">Players</h2>
+        <p class="muted" id="player-management-status" hidden></p>
+        <form id="player-edit" method="post">
+          <fieldset id="player-edit-controls" class="entry-section">
+            <legend>Player details</legend>
+            <label class="form-field">Player
+              <select id="manage-player" required><option value="">Choose a player</option></select>
+            </label>
+            <p class="muted" id="manage-player-summary" hidden></p>
+            <div class="form-grid">
+              <label class="form-field">Name <input id="manage-player-name" maxlength="80" required></label>
+              <label class="form-field">Nationality
+                <select id="manage-player-nationality"><option value="">Nationality not recorded</option></select>
+              </label>
+            </div>
+            <button id="preview-player-edit" type="submit">Preview player changes</button>
+          </fieldset>
+        </form>
+        <form id="player-merge" method="post">
+          <fieldset id="player-merge-controls" class="entry-section">
+            <legend>Merge player profiles</legend>
+            <div class="form-grid">
+              <label class="form-field">Duplicate profile <select id="merge-player-source" required></select></label>
+              <label class="form-field">Profile to keep <select id="merge-player-target" required></select></label>
+            </div>
+            <button type="submit">Preview player merge</button>
+          </fieldset>
+        </form>
+      </section>
+
+      <section id="admin-competitions" class="card admin-editor" aria-labelledby="competitions-heading" hidden>
+        <h2 id="competitions-heading" tabindex="-1">Competitions</h2>
+        <p class="muted" id="competition-management-status" hidden></p>
+        <form id="competition-rename" method="post">
+          <fieldset id="competition-rename-controls" class="entry-section">
+            <legend>Rename competition</legend>
+            <div class="form-grid">
+              <label class="form-field">Competition <select id="rename-competition-source" required></select></label>
+              <label class="form-field">New name <input id="rename-competition-name" maxlength="120" required></label>
+            </div>
+            <button type="submit">Preview competition rename</button>
+          </fieldset>
+        </form>
+        <form id="competition-merge" method="post">
+          <fieldset id="competition-merge-controls" class="entry-section">
+            <legend>Merge competitions</legend>
+            <div class="form-grid">
+              <label class="form-field">Duplicate competition <select id="merge-competition-source" required></select></label>
+              <label class="form-field">Competition to keep <select id="merge-competition-target" required></select></label>
+            </div>
+            <button type="submit">Preview competition merge</button>
+          </fieldset>
+        </form>
+      </section>
+
+      <section class="card admin-editor" id="manage-preview" aria-labelledby="manage-preview-title" hidden>
+        <h2 id="manage-preview-title" tabindex="-1">Review change</h2>
+        <p id="manage-preview-summary"></p>
+        <p id="manage-preview-impact" role="status"></p>
+        <details id="manage-match-details" hidden>
+          <summary id="manage-match-details-label">Affected matches</summary>
+          <ul id="manage-match-list"></ul>
+        </details>
+        <details id="manage-removal-details" hidden>
+          <summary id="manage-removal-details-label">Matches to remove</summary>
+          <p id="manage-removal-list"></p>
+        </details>
+        <details id="manage-rating-details" hidden>
+          <summary id="manage-rating-details-label">Elo changes</summary>
+          <div class="table-wrap">
+            <table class="table table-compact">
+              <thead>
+                <tr><th scope="col">Player</th><th scope="col">Elo before</th><th scope="col">Elo after</th>
+                  <th scope="col">Rated matches before</th><th scope="col">Rated matches after</th></tr>
+              </thead>
+              <tbody id="manage-rating-list"></tbody>
+            </table>
+          </div>
+        </details>
+        <p id="manage-preview-message" class="muted" hidden></p>
+        <form id="resolve-management" method="post" hidden>
+          <fieldset id="manage-resolution-controls" class="entry-section">
+            <legend>Resolve conflicting results</legend>
+            <div id="manage-conflicts" class="form-grid"></div>
+            <button id="preview-resolved-management" type="submit">Preview with these choices</button>
+          </fieldset>
+        </form>
+        <div class="form-actions">
+          <button id="apply-management" class="button button-primary" type="button" hidden>Confirm change</button>
+          <button id="cancel-management" class="text-button" type="button">Close preview</button>
+        </div>
+      </section>
     </section>
   </main>
 </body>

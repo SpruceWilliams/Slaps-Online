@@ -81,7 +81,7 @@
 
   async function getLegacyReads() {
     if (!legacyReads) {
-      legacyReads = import("./legacy-read.js?v=legacy-rankings-2")
+      legacyReads = import("./legacy-read.js?v=legacy-admin-2")
         .then(() => {
           let storage;
           try { storage = window.sessionStorage; }
@@ -108,6 +108,14 @@
     } catch (error) {
       if (cache.get(endpoint)?.promise === promise) cache.delete(endpoint);
       throw error;
+    }
+  }
+
+  async function invalidateReads() {
+    cache.clear();
+    if (window.API?.LEGACY) {
+      const reader = await getLegacyReads().catch(() => null);
+      reader?.clear();
     }
   }
 
@@ -162,7 +170,7 @@
   ];
   const stageLabel = stage => tournamentStages.find(([value]) => value === stage)?.[1] || "";
 
-  window.Slaps = { get, post, url, escapeHtml, populateNationalities, countryName, flag, tournamentStages, stageLabel };
+  window.Slaps = { get, post, url, invalidateReads, escapeHtml, populateNationalities, countryName, flag, tournamentStages, stageLabel };
 
   const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
   const root = document.documentElement;

@@ -1,12 +1,14 @@
 window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refresh = false } = {}) {
   const lists = new Map();
   const cacheAge = 60000;
-  const cachePrefix = 'slaps-legacy-results-v2:' + endpoint + ':';
+  const cachePrefix = 'slaps-legacy-results-v3:' + endpoint + ':';
   const publicFields = {
     matches: ('match_id date player1 player2 winner player1_games player2_games player1_slaps player2_slaps ' +
       'player1_yellow player1_red player2_yellow player2_red referee match_type competition_name stage elo_applied ' +
       'p1_elo_before p2_elo_before p1_elo_after p2_elo_after p1_elo_delta p2_elo_delta').split(' '),
-    ratings: ['player_name', 'elo', 'games_played', 'flag', 'form5']
+    ratings: ['player_name', 'elo', 'games_played', 'flag', 'form5'],
+    player_details: ['player_name', 'nationality', 'aliases'],
+    competition_aliases: ['name', 'aliases']
   };
   let matchSource;
   let normalizedMatches;
@@ -67,11 +69,32 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
       String.fromCharCode(...symbols.map(symbol => symbol - 0x1f1e6 + 65)) : '';
   }
 
+  function aliasesOf(value) {
+    return Array.isArray(value) ? [...new Set(value.map(text).filter(Boolean))] : [];
+  }
+
   function resolve(records, reference) {
     const exact = records.find(record => record.id === text(reference));
     if (exact) return exact;
-    const near = records.filter(record => key(record.id) === key(reference));
-    return near.length === 1 ? near[0] : null;
+    const requested = key(reference);
+    if (!requested) return null;
+    const near = records.filter(record => key(record.id) === requested);
+    if (near.length) return near.length === 1 ? near[0] : null;
+    const former = records.filter(record => record.aliases?.some(alias => key(alias) === requested));
+    return former.length === 1 ? former[0] : null;
+  }
+
+  function optionalRows(action) {
+    return rows(action).catch(() => []);
+  }
+
+  async function resolveRenamed(records, reference, action, nameField) {
+    const direct = resolve(records, reference);
+    const requested = key(reference);
+    if (direct || !requested) return direct;
+    const renamed = (await optionalRows(action)).filter(row =>
+      aliasesOf(row.aliases).some(alias => key(alias) === requested));
+    return renamed.length === 1 ? resolve(records, renamed[0][nameField]) : null;
   }
 
   function limit(records, maximum, defaultValue = records.length) {
@@ -127,10 +150,11 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
   }
 
   async function directory(includeRegistered = true) {
-    const [matches, ratings, registered] = await Promise.all([
-      matchRows(), latestRatings(), includeRegistered ? rows('players') : []
+    const [matches, ratings, registered, playerDetails] = await Promise.all([
+      matchRows(), latestRatings(), includeRegistered ? rows('players') : [], optionalRows('player_details')
     ]);
-    const names = new Set([...registered.map(text), ...ratings.map(row => row.player_name)].filter(Boolean));
+    const details = new Map(playerDetails.map(row => [text(row.player_name), row]).filter(([name]) => name));
+    const names = new Set([...registered.map(text), ...ratings.map(row => row.player_name), ...details.keys()].filter(Boolean));
     const dates = activityDates(matches);
     let rank = 0;
     const positions = new Map(ratings.map(row => {
@@ -164,11 +188,13 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     return [...names].sort((a, b) => a.localeCompare(b)).map(name => {
       const position = positions.get(name);
       const rating = position?.row;
+      const detail = details.get(name);
       const snapshot = recorded.get(name);
       const count = snapshot?.count || 0;
       const recordedElo = snapshot?.unresolved ? null : snapshot?.elo ?? null;
       const form = snapshot?.form.sort((a, b) => b.id - a.id).slice(0, 5).map(row => row.outcome).join('') || '';
-      return { id: name, name, aliases: [], nationality: rating?.flag || '', elo: rating?.elo ?? recordedElo,
+      const nationality = typeof detail?.nationality === 'string' ? country(detail.nationality) : rating?.flag || '';
+      return { id: name, name, aliases: aliasesOf(detail?.aliases), nationality, elo: rating?.elo ?? recordedElo,
         games_played: rating?.games_played ?? count, last_played: dates.get(name) || '', form5: rating?.form5 ?? form,
         rank: position?.rank ?? null, ranked: position?.rank != null,
         rank_status: position?.inactive ? 'inactive' : rating ? 'ranked' : count >= 5 ? 'unavailable' : count ? 'unranked' : 'unrated',
@@ -237,20 +263,25 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
       if (action === 'events') return { upcoming: [], in_progress: [], past: events };
       if (action === 'competition_options') return events.map(event => ({ id: event.id, name: event.name,
         date: event.maxDate, managed: false, accepts_results: true, aliases: [], alias_ids: [] }));
-      const event = resolve(events, params.competition || params.id || params.name);
+      const event = await resolveRenamed(events, params.competition || params.id || params.name, 'competition_aliases', 'name');
       return event ? { ...event, date: event.minDate, location: '', approved: [], managed: false, historical_bracket: null } : null;
     }
     if (action === 'matches' || action === 'recent_matches' || action === 'player_history') {
-      let records = await matchRows();
+      const allRecords = await matchRows();
+      let records = allRecords;
       if (params.player || (action === 'player_history' && params.id)) {
         const names = [...new Set(records.flatMap(row => [row.player1, row.player2]).filter(Boolean))].map(id => ({ id }));
-        const selected = resolve(names, params.player || params.id);
+        const selected = await resolveRenamed(names, params.player || params.id, 'player_details', 'player_name');
         if (action === 'player_history') return playerHistory(records.slice().sort((a, b) =>
           day(a.date).localeCompare(day(b.date)) || Number(a.match_id) - Number(b.match_id)), selected?.id);
         records = selected ? records.filter(row => row.player1 === selected.id || row.player2 === selected.id) : [];
       }
       if (action === 'player_history') return playerHistory([], '');
-      if (params.competition) records = records.filter(row => key(competitionName(row.competition_name)) === key(params.competition));
+      if (params.competition) {
+        const event = await resolveRenamed(archive(allRecords), params.competition, 'competition_aliases', 'name');
+        const target = key(event?.name || params.competition);
+        records = records.filter(row => key(competitionName(row.competition_name)) === target);
+      }
       if (action === 'recent_matches') records = records.slice().sort((a, b) => Number(b.match_id) - Number(a.match_id));
       return limit(records, params.limit, action === 'recent_matches' ? 10 : records.length);
     }
@@ -260,7 +291,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
   function clear() {
     lists.clear();
     matchSource = normalizedMatches = undefined;
-    for (const action of ['ratings', 'matches', 'players', 'competitions']) {
+    for (const action of ['ratings', 'matches', 'players', 'competitions', 'player_details', 'competition_aliases']) {
       try { storage?.removeItem(cachePrefix + action); }
       catch { /* A failed cache reset does not change the result of a submission. */ }
     }
