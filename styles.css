@@ -380,3 +380,29 @@ fieldset { min-width: 0; }
 .prose mjx-container[display="true"] { max-width: 100%; overflow-x: auto; }
 .prose img { display: block; max-width: 100%; height: auto; margin: 1rem auto; border-radius: 8px; }
 .callout { padding: .8rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); margin-block: .75rem; }
+
+.elo-probability {
+  margin: 1rem 0;
+  padding: clamp(.65rem, 2vw, 1rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.elo-probability figcaption { margin-bottom: .5rem; font-weight: 700; }
+.elo-probability canvas { display: block; width: 100%; height: clamp(14rem, 39vw, 18rem); }
+.elo-probability > p { margin: .5rem 0 0; font-size: .875rem; }
+.elo-probability-control {
+  display: grid;
+  gap: .2rem .9rem;
+  margin-top: .35rem;
+  padding-top: .65rem;
+  border-top: 1px solid var(--border);
+}
+.elo-probability-control label { font-size: .875rem; font-weight: 700; }
+.elo-probability-control input { width: 100%; min-height: 2.75rem; margin: 0; accent-color: var(--green); }
+.elo-probability-control output { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+@media (min-width: 680px) {
+  .elo-probability-control { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .elo-probability-control output { grid-column: 2; grid-row: 1 / span 2; }
+}
