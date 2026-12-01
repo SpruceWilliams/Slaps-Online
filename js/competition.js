@@ -607,7 +607,8 @@ function isScorecard(event) {
 }
 
 function fixtureScoringAvailable(event) {
-  return !window.API?.LEGACY || event.fixtureScoringAvailable === true;
+  return event.status !== "cancelled" && !event.conflicts?.length &&
+    (!window.API?.LEGACY || event.fixtureScoringAvailable === true);
 }
 
 function publishStatus(text, kind, focus = false) {
@@ -851,19 +852,21 @@ function renderScorecard(parent, event, fixtures, flagMap) {
     groups.get(name).push(fixture);
   }
   const scheduled = event.date && event.as_of && event.date > event.as_of;
+  const cancelled = event.status === "cancelled";
   const actionable = fixtures.filter(fixture => fixture.status !== "cancelled" && fixture.status !== "bye");
   const completed = actionable.filter(fixture => fixture.status === "complete" || newlySaved.get(fixture.id)?.status === "accepted").length;
   const available = fixtureScoringAvailable(event);
   const open = !scheduled && available && actionable.some(fixture => fixture.status === "ready" && !newlySaved.has(fixture.id));
   const summary = add(parent, "div", undefined, "scorecard-overview");
-  const line = scheduled ? "Scoring opens on " + formatDate(event.date) : open ? "Scoring open" :
+  const line = cancelled ? "Tournament cancelled" : scheduled ? "Scoring opens on " + formatDate(event.date) : open ? "Scoring open" :
     actionable.length && completed === actionable.length ? "League scoring complete" : "No fixtures open for scoring";
   add(summary, "strong", line);
   if (actionable.length) {
     add(summary, "p", completed + " of " + actionable.length + " fixtures recorded", "muted");
   }
   if (!fixtures.length) add(summary, "p", "Fixtures appear when the tournament roster is ready.", "muted");
-  if (!available && event.status === "in_progress") add(summary, "p", "The results service is unavailable for fixture scoring.", "muted");
+  if (!available && event.status === "in_progress") add(summary, "p", event.conflicts?.length ?
+    "Scoring is paused while the organiser reviews the fixture schedule." : "The results service is unavailable for fixture scoring.", "muted");
   add(summary, "p", event.format_rules?.elo_eligible === true ? "Saved results update Elo and player progression." :
     "Results count toward tournament standings.", "muted");
   const filterRows = [];
@@ -986,7 +989,8 @@ function renderFixture(parent, event, fixture) {
     if (isTrue(result.elo_applied)) add(body, "p", "Elo changes " + result.p1_elo_delta + " / " + result.p2_elo_delta, "muted");
   }
   if (fixture.status === "ready" && !fixtureScoringAvailable(event)) {
-    add(body, "p", "The results service is unavailable for fixture scoring.", "muted");
+    add(body, "p", event.conflicts?.length ? "Scoring is paused while the organiser reviews the fixture schedule." :
+      "The results service is unavailable for fixture scoring.", "muted");
   } else if (fixture.status === "ready" && isScorecard(event)) {
     fixtureAction(body, event, fixture, () => {
       const container = add(body, "div");

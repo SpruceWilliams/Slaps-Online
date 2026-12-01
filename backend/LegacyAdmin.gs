@@ -14,7 +14,8 @@ function slapsLegacyAdminJson_(value) {
 }
 
 function slapsLegacyAdminStatus() {
-  return slapsLegacyAdminJson_({ ok: true, admin_configured: slapsLegacyAdminConfigured(), manage_details: true });
+  return slapsLegacyAdminJson_({ ok: true, admin_configured: slapsLegacyAdminConfigured(), manage_details: true,
+    archive_players: true });
 }
 
 // Called only for admin_payload requests. Public match submissions stay in the original handler.
@@ -35,12 +36,19 @@ function slapsLegacyAdminPost(e, openWorkbook) {
       return slapsLegacyAdminJson_({ ok: true });
     }
     slapsLegacyAdminRequire(request?.token);
-    if (!['admin_state', 'admin_preview', 'admin_apply', 'admin_manage_preview', 'admin_manage_apply'].includes(request.action)) {
+    const managed = typeof request.action === 'string' && request.action.startsWith('admin_tournament_') &&
+      typeof slapsManagedTournamentAdmin_ === 'function';
+    if (!managed && !['admin_state', 'admin_preview', 'admin_apply', 'admin_manage_preview', 'admin_manage_apply'].includes(request.action)) {
       slapsLegacyAdminFail_('Invalid admin action.', 'invalid_request');
     }
     const result = slapsLegacyAdminLocked_(() => {
       slapsLegacyAdminRequire(request.token);
       const workbook = openWorkbook();
+      if (managed) {
+        const managedResult = slapsManagedTournamentAdmin_(workbook, request.action.slice(6), request);
+        if (!managedResult) slapsLegacyAdminFail_('Invalid tournament admin action.', 'invalid_request');
+        return managedResult;
+      }
       const matches = slapsLegacyAdminTable_(workbook, 'matches', 'match_id');
       const ratings = slapsLegacyAdminTable_(workbook, 'ratings', 'player_name');
       const timezone = workbook.getSpreadsheetTimeZone();
@@ -48,7 +56,9 @@ function slapsLegacyAdminPost(e, openWorkbook) {
       if (request.action === 'admin_state') {
         const visible = ['match_id', 'match_type', 'elo_applied', ...SLAPS_LEGACY_ADMIN_FIELDS];
         const lists = slapsLegacyAdminLists_(matchRows, ratings.rows, slapsLegacyCatalogue_(workbook));
-        return { ...lists, matches: matchRows.map(row => Object.fromEntries(visible.map(name => [name, row[name]]))) };
+        return { ...lists, archive_players: true, managed_tournaments: typeof slapsManagedTournamentEnabled_ === 'function' &&
+          slapsManagedTournamentEnabled_(workbook),
+          matches: matchRows.map(row => Object.fromEntries(visible.map(name => [name, row[name]]))) };
       }
       if (request.action.startsWith('admin_manage_')) {
         const catalogue = slapsLegacyCatalogue_(workbook);
@@ -59,6 +69,21 @@ function slapsLegacyAdminPost(e, openWorkbook) {
           }
           return { message: plan.message, blocked: plan.blocked, conflicts: plan.conflicts, matchCount: plan.matchCount,
             affectedMatches: plan.affectedMatches, canPreserveElo: plan.canPreserveElo, preservedElo: plan.preservedElo };
+        }
+        if (typeof slapsManagedTournamentEnabled_ === 'function' && slapsManagedTournamentEnabled_(workbook)) {
+          const stored = slapsManagedRead_(workbook);
+          const change = request.change;
+          if (change.kind.startsWith('competition_') &&
+              [change.source, change.target, ...(Array.isArray(change.sources) ? change.sources : [])]
+                .some(value => slapsManagedFind_(stored, value))) {
+            slapsLegacyAdminFail_('Manage this competition using its tournament controls.', 'fixture_conflict');
+          }
+          for (const { match_id, changes } of plan.matchUpdates) {
+            if (!Object.keys(changes).some(field => SLAPS_LEGACY_ADMIN_FIELDS.includes(field))) continue;
+            const row = matchRows.find(item => Number(item.match_id) === match_id);
+            slapsManagedTournamentCorrection_(workbook, matchRows, match_id, { ...row, ...changes });
+          }
+          for (const id of plan.removedMatchIds) slapsManagedTournamentCorrection_(workbook, matchRows, id, null);
         }
         const confirmation = slapsLegacyAdminDigest(JSON.stringify([request.token, request.change, matches.rows,
           ratings.rows, [...catalogue.entries.values()]]));
@@ -78,9 +103,14 @@ function slapsLegacyAdminPost(e, openWorkbook) {
         slapsLegacyAdminFail_('This result could not be found.', 'not_found');
       }
       const patch = request.remove === true ? null : slapsLegacyAdminPatch_(request.changes, original);
-      const plan = slapsPlanLegacyEloChange({ matches: matchRows, ratings: ratings.rows, matchId, replacement: patch });
+      if (typeof slapsManagedTournamentCorrection_ === 'function') {
+        slapsManagedTournamentCorrection_(workbook, matchRows, matchId, patch ? { ...original, ...patch } : null);
+      }
+      const plan = slapsPlanLegacyEloChange({ matches: matchRows, ratings: ratings.rows, matchId, replacement: patch,
+        playedOrder: true });
       const confirmation = slapsLegacyAdminDigest(JSON.stringify([request.token, matchId, patch, matches.rows, ratings.rows]));
-      const preview = { confirmation, ratingsChanged: plan.ratings.length,
+      const preview = { confirmation, ratingsChanged: plan.ratings.length, ratingChanges: plan.ratings,
+        affectedMatches: plan.matchUpdates.map(row => slapsLegacyMatchForPreview_(matchRows.find(match => Number(match.match_id) === row.match_id))),
         message: plan.changesElo ? 'This correction was verified against the saved Elo history.' : 'This change keeps the saved Elo.' };
       if (request.action === 'admin_preview') return preview;
       slapsLegacyAdminConfirm_(request.confirmation, confirmation);
@@ -102,7 +132,7 @@ function slapsLegacyAdminConfirm_(submitted, expected) {
   }
 }
 
-function slapsLegacyAdminTable_(workbook, title, key) {
+function slapsLegacyAdminTable_(workbook, title, key, includeLegacyRequests = false) {
   const sheet = workbook.getSheetByName(title);
   if (!sheet) throw new Error('Missing sheet: ' + title);
   const [headers, ...values] = sheet.getDataRange().getValues();
@@ -110,6 +140,9 @@ function slapsLegacyAdminTable_(workbook, title, key) {
   if (!columns.has(key)) throw new Error('Missing column: ' + key);
   const rows = [];
   const locations = new Map();
+  const requestIds = new Map();
+  const requestColumn = includeLegacyRequests
+    ? columns.get('request_id') ?? (headers.length > 23 && !headers[23] ? 23 : -1) : -1;
   for (const [index, cells] of values.entries()) {
     const id = cells[columns.get(key)];
     if (id === '') continue;
@@ -117,8 +150,12 @@ function slapsLegacyAdminTable_(workbook, title, key) {
     const lookup = key === 'match_id' ? Number(id) : slapsLegacyEloKey(id);
     locations.set(lookup, { index: index + 1, row });
     rows.push(row);
+    const requestId = cells[requestColumn];
+    if (typeof requestId === 'string' && requestId) {
+      requestIds.set(requestId, requestIds.has(requestId) ? null : row);
+    }
   }
-  return { sheet, columns, locations, rows };
+  return { sheet, columns, locations, rows, requestIds };
 }
 
 function slapsLegacyAdminDate_(value, timezone) {
@@ -137,6 +174,11 @@ function slapsLegacyAdminPatch_(changes, original) {
       const time = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? Date.parse(value) : NaN;
       if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== value) {
         slapsLegacyAdminFail_('Enter a valid played date.', 'invalid_request');
+      }
+      patch[name] = value;
+    } else if (name === 'stage') {
+      if (value !== '' && !SLAPS_LEGACY_MATCH_STAGES.includes(value)) {
+        slapsLegacyAdminFail_('Choose a valid tournament stage.', 'invalid_request');
       }
       patch[name] = value;
     } else if (SLAPS_LEGACY_ADMIN_STATS.includes(name)) {
@@ -177,6 +219,7 @@ function slapsLegacyAdminSaveResult_(workbook, matches, ratings, matchId, patch,
   if (patch) {
     const original = matches.locations.get(matchId).row;
     const updated = Object.fromEntries(Object.keys(patch).map(name => [name, plan.match[name]]));
+    if (updated.date) updated.played_date = updated.date;
     for (const [name, value] of Object.entries(plan.match)) {
       if (/^p[12]_elo_/.test(name) && value !== original[name]) updated[name] = value;
     }
@@ -201,14 +244,15 @@ function slapsLegacyAdminCommit_(workbook, matches, ratings, plan, catalogue) {
     requests.push({ addSheet: { properties: { sheetId: id, title, hidden: true } } });
     return id;
   }
-  const archiveId = ensureSheet(archive, SLAPS_LEGACY_ADMIN_ARCHIVE);
+  const archiveId = plan.receipt ? null : ensureSheet(archive, SLAPS_LEGACY_ADMIN_ARCHIVE);
   const recordId = Utilities.getUuid();
   const recordedAt = new Date().toISOString();
   const snapshotRows = archive ? [] : [['change_id', 'recorded_at', 'operation', 'record', 'id', 'previous_values']];
-  const audit = (record, id, values) => snapshotRows.push([recordId, recordedAt, plan.operation,
-    record, String(id), JSON.stringify(values)]);
+  const audit = (record, id, values) => {
+    if (archiveId !== null) snapshotRows.push([recordId, recordedAt, plan.operation, record, String(id), JSON.stringify(values)]);
+  };
   const matchSnapshot = row => Object.fromEntries(Object.entries(row).filter(([name]) =>
-    ['match_id', 'match_type', 'elo_applied', ...SLAPS_LEGACY_ADMIN_FIELDS].includes(name) || /^p[12]_elo_/.test(name)));
+    ['match_id', 'match_type', 'elo_applied', 'played_date', ...SLAPS_LEGACY_ADMIN_FIELDS].includes(name) || /^p[12]_elo_/.test(name)));
   const writeCell = (sheetId, rowIndex, columnIndex, value, fields = 'userEnteredValue') => {
     requests.push({ updateCells: { start: { sheetId, rowIndex, columnIndex }, rows: [{ values: [value] }], fields } });
   };
@@ -221,25 +265,35 @@ function slapsLegacyAdminCommit_(workbook, matches, ratings, plan, catalogue) {
       requests.push({ deleteDimension: { range: { sheetId, dimension: 'ROWS', startIndex: rowIndex, endIndex: rowIndex + 1 } } });
     }
   };
+  let matchWidth = matches.sheet.getMaxColumns();
+  function matchColumn(name) {
+    if (!matches.columns.has(name)) {
+      const index = { stage: 24, played_date: 25 }[name];
+      if (index === undefined || [...matches.columns.values()].includes(index)) throw new Error('Missing match column: ' + name);
+      if (index >= matchWidth) {
+        requests.push({ appendDimension: { sheetId: matchSheetId, dimension: 'COLUMNS', length: index + 1 - matchWidth } });
+        matchWidth = index + 1;
+      }
+      writeCell(matchSheetId, 0, index, slapsLegacyAdminCell_(name));
+      matches.columns.set(name, index);
+    }
+    return matches.columns.get(name);
+  }
+  const matchCell = (name, value) => name === 'date'
+    ? { ...slapsLegacyAdminCell_((Date.parse(value) - Date.UTC(1899, 11, 30)) / 86400000),
+      userEnteredFormat: { numberFormat: { type: 'DATE', pattern: 'yyyy-mm-dd' } } }
+    : slapsLegacyAdminCell_(value);
   function writeMatch(location, fields) {
     for (const [name, value] of Object.entries(fields)) {
-      if (!matches.columns.has(name)) {
-        if (name !== 'stage') throw new Error('Missing match column: ' + name);
-        const index = matches.sheet.getLastColumn();
-        if (index >= matches.sheet.getMaxColumns()) {
-          requests.push({ appendDimension: { sheetId: matchSheetId, dimension: 'COLUMNS', length: 1 } });
-        }
-        writeCell(matchSheetId, 0, index, slapsLegacyAdminCell_(name));
-        matches.columns.set(name, index);
-      }
-      const column = matches.columns.get(name);
-      if (name === 'date') {
-        const serial = (Date.parse(value) - Date.UTC(1899, 11, 30)) / 86400000;
-        writeCell(matchSheetId, location.index, column, { ...slapsLegacyAdminCell_(serial),
-          userEnteredFormat: { numberFormat: { type: 'DATE', pattern: 'yyyy-mm-dd' } } },
-        'userEnteredValue,userEnteredFormat.numberFormat');
-      } else writeCell(matchSheetId, location.index, column, slapsLegacyAdminCell_(value));
+      writeCell(matchSheetId, location.index, matchColumn(name), matchCell(name, value),
+        name === 'date' ? 'userEnteredValue,userEnteredFormat.numberFormat' : 'userEnteredValue');
     }
+  }
+  if (plan.matchInsert) {
+    const values = Array(matches.sheet.getLastColumn()).fill({});
+    for (const [name, value] of Object.entries(plan.matchInsert)) values[matchColumn(name)] = matchCell(name, value);
+    requests.push({ appendCells: { sheetId: matchSheetId, rows: [{ values: Array.from(values, cell => cell || {}) }],
+      fields: 'userEnteredValue,userEnteredFormat.numberFormat' } });
   }
   for (const update of plan.matchUpdates) {
     const location = matches.locations.get(Number(update.match_id));
@@ -279,8 +333,8 @@ function slapsLegacyAdminCommit_(workbook, matches, ratings, plan, catalogue) {
       if (!change.row) removed.push(previous.index);
       else {
         const { kind, name, nationality, aliases } = change.row;
-        const settings = slapsLegacyCompetitionSettings_(change.row);
-        const values = [kind, name, nationality, JSON.stringify(settings.format ? { aliases, ...settings } : aliases)];
+        const settings = kind === 'player' ? slapsLegacyPlayerSettings_(change.row) : slapsLegacyCompetitionSettings_(change.row);
+        const values = [kind, name, nationality, JSON.stringify(Object.keys(settings).length ? { aliases, ...settings } : aliases)];
         if (previous) values.forEach((value, column) => writeCell(directoryId, previous.index, column, slapsLegacyAdminCell_(value)));
         else inserted.push(values);
       }
@@ -301,6 +355,11 @@ function slapsLegacyAdminCommit_(workbook, matches, ratings, plan, catalogue) {
     const highestRemoved = Math.max(...plan.removedMatchIds);
     if (highestRemoved > slapsLegacyLastAssignedMatchId()) properties.setProperty(SLAPS_LEGACY_ADMIN_MATCH_ID, String(highestRemoved));
   }
-  append(archiveId, snapshotRows);
+  if (archiveId !== null) append(archiveId, snapshotRows);
+  if (plan.receipt) {
+    const journalId = ensureSheet(plan.receipt.sheet, SLAPS_LEGACY_SUBMISSION_SHEET);
+    append(journalId, [...(plan.receipt.sheet ? [] : [SLAPS_LEGACY_SUBMISSION_HEADERS]), plan.receipt.values]);
+  }
+  if (Array.isArray(plan.fixtureRequests)) requests.push(...plan.fixtureRequests);
   Sheets.Spreadsheets.batchUpdate({ requests }, workbook.getId());
 }

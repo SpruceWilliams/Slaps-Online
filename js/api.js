@@ -72,9 +72,20 @@
     return request(url(action, params), { cache: "no-store" });
   }
 
+  function mergeManagedHonours(profile, managed) {
+    if (!profile || !managed?.managed_tournaments) return profile;
+    const normalize = name => String(name || "").trim().normalize("NFC").toLowerCase().replace(/\s+/g, " ");
+    const events = [...(managed.upcoming || []), ...(managed.in_progress || []), ...(managed.past || [])];
+    const managedNames = new Set(events.flatMap(event => [event.name, ...(event.aliases || [])]).map(normalize));
+    const historical = (profile.honours || []).filter(honour => !managedNames.has(normalize(honour.event_name)));
+    const podium = (managed.past || []).flatMap(event => event.podium || [])
+      .filter(honour => normalize(honour.player_name) === normalize(profile.name));
+    return { ...profile, honours: [...historical, ...podium].sort((a, b) => String(b.date).localeCompare(String(a.date))) };
+  }
+
   async function getLegacyReads() {
     if (!legacyReads) {
-      legacyReads = import("./legacy-read.js?v=public-audit-1")
+      legacyReads = import("./legacy-read.js?v=shared-audit-1")
         .then(() => {
           let storage;
           try { storage = window.sessionStorage; }
@@ -84,8 +95,8 @@
             window.performance?.getEntriesByType?.("navigation")?.[0]?.type === "reload";
           const sheetId = window.API.SHEET_ID;
           const readSheet = sheetId ? async action => {
-            const { readSlapsLegacySheet } = await import("./legacy-sheet.js?v=public-audit-1");
-            return readSlapsLegacySheet(action, { sheetId });
+            const { readSlapsLegacySheet } = await import("./legacy-sheet.js?v=shared-audit-1");
+            return readSlapsLegacySheet(action, { sheetId, usePlayedDate: window.API.MATCH_PLAYED_DATE === true });
           } : undefined;
           return window.createSlapsLegacyReads(read, { storage, endpoint: window.API.BASE, refresh, requireApi, readSheet });
         })
@@ -99,6 +110,12 @@
       if (action === "match_recording") return read(action, params);
       const reader = await getLegacyReads();
       if (window.API.MANAGED_TOURNAMENTS === true) {
+        if (action === "player_profile") {
+          const [profile, managed] = await Promise.all([
+            reader.get(action, params), read("managed_events").catch(() => null)
+          ]);
+          return mergeManagedHonours(profile, managed);
+        }
         if (action === "competition") {
           const reply = await read("managed_competition", params);
           if (reply?.managed_tournaments && reply.competition) return reply.competition;

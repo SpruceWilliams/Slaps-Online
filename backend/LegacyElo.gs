@@ -19,7 +19,7 @@ function slapsLegacyEloV27(first, second, firstWon) {
 
 // Verify the original rating chain before planning any changes to it. The
 // caller commits an accepted plan under the original script lock.
-function slapsPlanLegacyEloChange({ matches, ratings = [], matchId, replacement }) {
+function slapsPlanLegacyEloChange({ matches, ratings = [], matchId, replacement, playedOrder = false }) {
   const startingElo = 1000;
   const snapshots = ['p1_elo_before', 'p2_elo_before', 'p1_elo_after', 'p2_elo_after', 'p1_elo_delta', 'p2_elo_delta'];
   const name = value => typeof value === 'string' ? value.trim() : '';
@@ -62,7 +62,10 @@ function slapsPlanLegacyEloChange({ matches, ratings = [], matchId, replacement 
         const otherId = integer(row.match_id);
         if (!day || otherId === null ||
             precedes(before, day, otherId) !== precedes(after, day, otherId)) {
-          fail('This date change would alter or cannot verify the played order of rated results for these players. The original ratings were scored in match ID order.');
+          if (day && otherId !== null && playedOrder && originalRated && updatedRated) {
+            return slapsPlanLegacyEloDateMove_(matches, ratings, id, match);
+          }
+          fail('This date change would alter or cannot verify the played order of rated results for these players.');
         }
       }
     }
@@ -78,21 +81,23 @@ function slapsPlanLegacyEloChange({ matches, ratings = [], matchId, replacement 
     }
     return { match, matchUpdates: [], ratings: [], changesElo: false };
   }
-  const ordered = matches.slice().sort((a, b) => Number(a.match_id) - Number(b.match_id));
+  const dates = playedOrder ? new Map(matches.map(row => [row, slapsLegacyEloDay_(row.date)])) : null;
+  const ordered = matches.slice().sort((a, b) => (dates ? dates.get(a).localeCompare(dates.get(b)) : 0) ||
+    Number(a.match_id) - Number(b.match_id));
   const byPlayer = new Map();
   const unknown = new Set();
-  const seenIds = new Set();
-  for (const row of ordered) {
+  const positions = new Map();
+  for (const [position, row] of ordered.entries()) {
     const rowId = integer(row.match_id);
-    if (rowId === null || rowId < 1 || seenIds.has(rowId)) fail('The original ledger has missing or duplicate match IDs.');
-    seenIds.add(rowId);
+    if (rowId === null || rowId < 1 || positions.has(rowId)) fail('The original ledger has missing or duplicate match IDs.');
+    positions.set(rowId, position);
     const applied = rated(row);
     for (const [player, side] of [[slapsLegacyEloKey(row.player1), 'p1'], [slapsLegacyEloKey(row.player2), 'p2']]) {
       if (!player) continue;
-      if (applied === null) unknown.add(player);
+      if (applied === null || (applied && dates && !dates.get(row))) unknown.add(player);
       if (!applied) continue;
       if (!byPlayer.has(player)) byPlayer.set(player, []);
-      byPlayer.get(player).push({ rowId, before: integer(row[side + '_elo_before']), after: integer(row[side + '_elo_after']) });
+      byPlayer.get(player).push({ position, before: integer(row[side + '_elo_before']), after: integer(row[side + '_elo_after']) });
     }
   }
 
@@ -115,7 +120,7 @@ function slapsPlanLegacyEloChange({ matches, ratings = [], matchId, replacement 
         (standing?.games_played ?? 0) !== history.length) {
       fail(`The saved rated-match count or status for ${standing?.player_name || player} does not match the available history.`);
     }
-    const next = history.findIndex(entry => entry.rowId >= rowId);
+    const next = history.findIndex(entry => entry.position >= positions.get(rowId));
     const games = next < 0 ? history.length : next;
     const before = games ? history[games - 1].after : standing?.games_played === 0 ? standing.elo : startingElo;
     const check = next < 0 ? standing?.elo ?? startingElo : history[next].before;
@@ -162,9 +167,9 @@ function slapsPlanLegacyEloChange({ matches, ratings = [], matchId, replacement 
   reconcile(originalResult, replacementResult, id);
   if (match) Object.assign(match, replacementResult?.values || Object.fromEntries(snapshots.map(field => [field, ''])));
 
-  for (const row of ordered) {
+  for (const [position, row] of ordered.entries()) {
     const rowId = Number(row.match_id);
-    if (rowId <= id || !rated(row) || !identity(row).slice(0, 2).some(player => active.has(player))) continue;
+    if (position <= positions.get(id) || !rated(row) || !identity(row).slice(0, 2).some(player => active.has(player))) continue;
     const before = play(row, rowId, 'original');
     const after = play(row, rowId, 'revised');
     reconcile(before, after, rowId);
@@ -185,6 +190,56 @@ function slapsPlanLegacyEloChange({ matches, ratings = [], matchId, replacement 
       before: saved ? { elo: saved.elo, games_played: saved.games_played } : null, after: revised });
   }
   return { match, matchUpdates, ratings: ratingUpdates, changesElo: true };
+}
+
+function slapsPlanLegacyEloDateMove_(matches, ratings, matchId, replacement) {
+  const key = slapsLegacyEloKey;
+  const liveMatches = new Map(matches.map(row => [Number(row.match_id), { ...row }]));
+  const liveRatings = ratings.map(row => ({ ...row }));
+  const matchFields = new Map();
+  const touched = new Set();
+  function apply(plan) {
+    for (const { match_id, changes } of plan.matchUpdates) {
+      Object.assign(liveMatches.get(match_id), changes);
+      if (!matchFields.has(match_id)) matchFields.set(match_id, new Set());
+      for (const field of Object.keys(changes)) matchFields.get(match_id).add(field);
+    }
+    for (const change of plan.ratings) {
+      const player = key(change.player_name);
+      const row = liveRatings.find(rating => key(rating.player_name) === player);
+      if (row) Object.assign(row, change.after);
+      else liveRatings.push({ player_name: change.player_name, ...change.after });
+      touched.add(player);
+    }
+  }
+  // Remove the old result from the verified sequence, then replay its
+  // insertion at the new day. Both plans are combined before a sheet write.
+  apply(slapsPlanLegacyEloChange({ matches, ratings, matchId, replacement: null, playedOrder: true }));
+  liveMatches.set(matchId, { ...replacement, elo_applied: false });
+  const inserted = slapsPlanLegacyEloChange({ matches: [...liveMatches.values()], ratings: liveRatings,
+    matchId, replacement, playedOrder: true });
+  apply(inserted);
+  const changes = [];
+  for (const row of matches) {
+    const id = Number(row.match_id);
+    const fields = matchFields.get(id);
+    if (!fields || id === matchId) continue;
+    const next = liveMatches.get(id);
+    const patch = [...fields].filter(field => Number(row[field]) !== Number(next[field]))
+      .map(field => [field, next[field]]);
+    if (patch.length) changes.push({ match_id: id, changes: Object.fromEntries(patch) });
+  }
+  const updates = [];
+  for (const player of touched) {
+    const original = ratings.find(row => key(row.player_name) === player);
+    const final = liveRatings.find(row => key(row.player_name) === player);
+    const values = row => row ? { elo: Number(row.elo), games_played: Number(row.games_played) } : null;
+    const before = values(original), after = values(final);
+    if (!before || before.elo !== after.elo || before.games_played !== after.games_played) {
+      updates.push({ player_name: final.player_name, before, after });
+    }
+  }
+  return { match: inserted.match, matchUpdates: changes, ratings: updates, changesElo: true };
 }
 
 function slapsLegacyEloDay_(value) {

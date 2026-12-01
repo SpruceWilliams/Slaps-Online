@@ -22,6 +22,7 @@
   const manageApply = byId("apply-management");
   const preserveElo = byId("preview-preserve-elo");
   const profilePicker = byId("manage-player");
+  const archivePlayer = byId("preview-player-archive");
   const profileName = byId("manage-player-name");
   const nationality = byId("manage-player-nationality");
   const playerChoosers = [profilePicker, byId("merge-player-source"), byId("merge-player-target")];
@@ -58,6 +59,8 @@
   let matches = [];
   let players = new Map();
   let competitions = new Map();
+  let archiveSupported = false;
+  let managedMounted = false;
   let competitionSourceRows = [];
   let historicalPage = 0;
   const historicalStages = new Map();
@@ -109,6 +112,7 @@
     preserveElo.disabled = manageLocked;
     byId("cancel-management").disabled = busy;
     byId("preview-player-edit").disabled = !players.has(profilePicker.value);
+    archivePlayer.disabled = manageLocked || !players.has(profilePicker.value);
     for (const edit of resultList.querySelectorAll("button")) edit.disabled = busy || refreshRequired;
     for (const id of ["preview-edit", "preview-removal", "cancel-edit", "cancel-preview", "apply-match"]) {
       byId(id).disabled = busy || refreshRequired;
@@ -253,6 +257,11 @@
       .map(player => [player.player_name, player]).sort(([a], [b]) => a.localeCompare(b)));
     competitions = new Map((Array.isArray(result.competitions) ? result.competitions : []).filter(item => clean(item?.name))
       .map(item => [item.name, item]).sort(([a], [b]) => a.localeCompare(b)));
+    archiveSupported = result.archive_players === true;
+    if (result.managed_tournaments === true && !managedMounted && window.SlapsTournamentAdmin) {
+      window.SlapsTournamentAdmin.mount(protectedRequest);
+      managedMounted = true;
+    }
     fillManagement(result);
     refreshRequired = false;
     renderResults();
@@ -272,6 +281,9 @@
   }
 
   function clearSession() {
+    if (managedMounted) window.SlapsTournamentAdmin?.unmount();
+    managedMounted = false;
+    archiveSupported = false;
     token = "";
     matches = [];
     players = new Map();
@@ -511,15 +523,20 @@
     nationality.value = current;
     profileName.disabled = nationality.disabled = !player;
     byId("preview-player-edit").disabled = !player;
+    archivePlayer.hidden = !archiveSupported || !player;
+    archivePlayer.disabled = busy || refreshRequired || !player;
+    archivePlayer.textContent = player?.archived ? "Preview restoration" : "Preview archive";
     const summary = byId("manage-player-summary");
     summary.textContent = [clean(player?.elo) && player.elo + " Elo",
-      clean(player?.games_played) && player.games_played + (Number(player.games_played) === 1 ? " rated match" : " rated matches")]
+      clean(player?.games_played) && player.games_played + (Number(player.games_played) === 1 ? " rated match" : " rated matches"),
+      player?.archived ? "Archived" : ""]
       .filter(Boolean).join(" · ");
     summary.hidden = !summary.textContent;
   }
 
   function fillManagement(result) {
-    const names = [...players.keys()].map(name => [name, name]);
+    const names = [...players.values()].map(player => [player.player_name,
+      player.player_name + (player.archived ? " (archived)" : "")]);
     const competitionsWithCounts = [...competitions.values()].map(({ name, match_count }) => {
       const count = Number(match_count);
       const suffix = match_count != null && Number.isInteger(count) && count >= 0 ? ` (${count} ${count === 1 ? "match" : "matches"})` : "";
@@ -557,6 +574,9 @@
   }
 
   function description(change) {
+    if (change.kind === "player_archive") {
+      return change.archived ? `Archive ${change.player_name}.` : `Restore ${change.player_name}.`;
+    }
     if (change.kind === "player_edit") {
       const summary = change.player_name === change.new_name ? `Update ${change.new_name}.` : `Rename ${change.player_name} to ${change.new_name}.`;
       const oldCountry = playerNationality(players.get(change.player_name));
@@ -614,7 +634,11 @@
       return item;
     }));
     byId("manage-removal-list").textContent = removals.map(id => "#" + id).join(", ");
-    byId("manage-rating-list").replaceChildren(...ratings.map(({ player_name, before, after }) => {
+    renderRatingRows("manage-rating-list", ratings);
+  }
+
+  function renderRatingRows(containerId, ratings) {
+    byId(containerId).replaceChildren(...ratings.map(({ player_name, before, after }) => {
       const row = document.createElement("tr");
       for (const value of [player_name, before?.elo, after?.elo, before?.games_played, after?.games_played]) {
         const cell = document.createElement("td");
@@ -639,7 +663,7 @@
     const offerPreserve = playerMerge && !keepElo && !confirmation && result.canPreserveElo === true && validStanding;
     managementPreview = { change, confirmation, offerPreserve };
     manageOpener = opener;
-    const titles = { player_edit: "Review player changes", player_merge: "Review player merge",
+    const titles = { player_edit: "Review player changes", player_merge: "Review player merge", player_archive: "Review archive status",
       competition_rename: "Review competition rename", competition_merge: "Review competition merge", competition_edit: "Review competition changes" };
     manageTitle.textContent = keepElo ? "Review merge keeping saved Elo" : titles[change.kind];
     byId("manage-preview-summary").textContent = description(change);
@@ -719,6 +743,20 @@
       }
     }
     list.hidden = remove;
+    const ratingChanges = Array.isArray(result.ratingChanges) ? result.ratingChanges : [];
+    const ratingDetails = byId("preview-rating-details");
+    ratingDetails.hidden = !ratingChanges.length;
+    ratingDetails.open = Boolean(ratingChanges.length);
+    renderRatingRows("preview-rating-list", ratingChanges);
+    const affected = Array.isArray(result.affectedMatches) ? result.affectedMatches : [];
+    const affectedDetails = byId("preview-affected-details");
+    affectedDetails.hidden = !affected.length;
+    affectedDetails.open = false;
+    byId("preview-affected-list").replaceChildren(...affected.map(row => {
+      const item = document.createElement("li");
+      item.textContent = [`#${row.match_id}`, day(row), `${row.player1} vs ${row.player2}`].filter(Boolean).join(" · ");
+      return item;
+    }));
     const message = byId("preview-message");
     message.textContent = clean(result.message);
     message.hidden = !message.textContent;
@@ -848,6 +886,11 @@
     if (preview) void perform(() => applyConfirmed("admin_apply", preview, preview.remove ? "Result deleted." : "Result updated."));
   });
   profilePicker.addEventListener("change", loadPlayerDetails);
+  archivePlayer.addEventListener("click", () => {
+    const player = players.get(profilePicker.value);
+    if (archiveSupported && player && !refreshRequired) void perform(() => previewManagement(
+      { kind: "player_archive", player_name: player.player_name, archived: player.archived !== true }, archivePlayer));
+  });
   competitionRename.addEventListener("change", () => { byId("rename-competition-name").value = competitionRename.value; });
   competitionFilter.addEventListener("input", updateCompetitionSources);
   competitionTarget.addEventListener("change", updateCompetitionSources);
@@ -883,7 +926,8 @@
   manageApply.addEventListener("click", () => {
     if (managementPreview?.confirmation) {
       const { change, confirmation } = managementPreview;
-      const success = { player_edit: "Player updated.", player_merge: change.preserve_elo ? "Player profiles merged with saved Elo retained." : "Player profiles merged.",
+      const success = { player_edit: "Player updated.", player_archive: change.archived ? "Player archived." : "Player restored.",
+        player_merge: change.preserve_elo ? "Player profiles merged with saved Elo retained." : "Player profiles merged.",
         competition_edit: "Competition updated.", competition_rename: "Competition renamed.", competition_merge: "Competitions merged." }[change.kind];
       void perform(() => applyConfirmed("admin_manage_apply", { change, confirmation }, success));
     }

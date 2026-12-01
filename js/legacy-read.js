@@ -2,10 +2,10 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
   const lists = new Map();
   const sheetLists = new Map();
   const cacheAge = 60000;
-  const cachePrefix = 'slaps-legacy-results-v7:' + endpoint + ':';
+  const cachePrefix = 'slaps-legacy-results-v8:' + endpoint + ':';
   const requireApiKey = cachePrefix + 'after-write';
   const publicFields = {
-    matches: ('match_id date status player1 player2 winner player1_games player2_games player1_slaps player2_slaps ' +
+    matches: ('match_id date played_date status player1 player2 winner player1_games player2_games player1_slaps player2_slaps ' +
       'player1_yellow player1_red player2_yellow player2_red referee match_type competition_name stage elo_applied ' +
       'p1_elo_before p2_elo_before p1_elo_after p2_elo_after p1_elo_delta p2_elo_delta').split(' '),
     ratings: ['player_name', 'elo', 'games_played', 'flag', 'form5'],
@@ -244,7 +244,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
   async function matchRows() {
     const source = await rows('matches');
     if (matchSource !== source) {
-      normalizedMatches = source.map(row => ({ ...row, date: day(row.date) || row.date,
+      normalizedMatches = source.map(row => ({ ...row, date: day(row.played_date) || day(row.date) || row.date,
         player1: text(row.player1), player2: text(row.player2), winner: text(row.winner),
         player1_id: text(row.player1), player2_id: text(row.player2), winner_id: text(row.winner),
         event_id: competitionName(row.competition_name), elo_applied: rated(row) }));

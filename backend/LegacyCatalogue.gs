@@ -15,10 +15,13 @@ function slapsLegacyCatalogue_(workbook) {
     const key = slapsLegacyCatalogueKey_(kind, name);
     const saved = aliasesJson ? JSON.parse(aliasesJson) : [];
     const aliases = Array.isArray(saved) ? saved : saved?.aliases;
-    const settings = Array.isArray(saved) ? {} : slapsLegacyCompetitionSettings_(saved);
+    const settings = Array.isArray(saved) ? {} : kind === 'player' ? slapsLegacyPlayerSettings_(saved) :
+      slapsLegacyCompetitionSettings_(saved);
     if (!name || !['player', 'competition'].includes(kind) || entries.has(key) || !Array.isArray(aliases) ||
         !aliases.every(alias => typeof alias === 'string') || (!Array.isArray(saved) &&
-          (kind !== 'competition' || !settings.format))) throw new Error('Invalid Slaps directory row.');
+          (kind === 'competition' ? !settings.format : typeof saved.archived !== 'boolean'))) {
+      throw new Error('Invalid Slaps directory row.');
+    }
     entries.set(key, { index: offset + 1, row: { kind, name, nationality, aliases, ...settings } });
   }
   return { sheet, entries };
@@ -32,6 +35,10 @@ function slapsLegacyCompetitionSettings_(row) {
   if (!['league', 'league_knockout'].includes(row?.format) || typeof row.world_championship !== 'boolean' ||
       (row.format === 'league' && row.world_championship)) return {};
   return { format: row.format, world_championship: row.world_championship };
+}
+
+function slapsLegacyPlayerSettings_(row) {
+  return row?.archived === true ? { archived: true } : {};
 }
 
 function slapsLegacyNationality_(value) {
@@ -58,6 +65,7 @@ function slapsLegacyAdminLists_(matchRows, ratingRows, catalogue) {
     const details = catalogue.entries.get(slapsLegacyCatalogueKey_('player', name))?.row;
     players.set(key, { player_name: String(name).trim(), aliases: details?.aliases || [],
       nationality: details?.nationality ?? slapsLegacyNationality_(rating?.flag),
+      ...slapsLegacyPlayerSettings_(details),
       ...(rating ? { elo: rating.elo, games_played: rating.games_played } : {}) });
   }
   for (const row of ratingRows) addPlayer(row.player_name, row);
@@ -74,6 +82,7 @@ function slapsLegacyAdminLists_(matchRows, ratingRows, catalogue) {
       competitions.set(key, { name, match_count: 1, ...slapsLegacyCompetitionSettings_(stored) });
     }
   }
+  for (const { row } of catalogue.entries.values()) if (row.kind === 'player') addPlayer(row.name);
   return { players: [...players.values()].sort((a, b) => a.player_name.localeCompare(b.player_name)),
     competitions: [...competitions.values()].sort((a, b) => a.name.localeCompare(b.name)) };
 }
@@ -95,9 +104,7 @@ function slapsLegacyPublicCompetitionAliases(workbook) {
 }
 
 // Keep old player and competition names usable in a form opened before a rename or merge.
-function slapsLegacyResolveSubmissionAliases(workbook, data) {
-  const catalogue = slapsLegacyCatalogue_(workbook);
-  if (!catalogue.entries.size) return;
+function slapsLegacyResolveSubmissionAliases(workbook, data, catalogue = slapsLegacyCatalogue_(workbook), allowFixture = false) {
   const aliases = new Map();
   for (const { row } of catalogue.entries.values()) {
     for (const name of [row.name, ...row.aliases]) aliases.set(slapsLegacyCatalogueKey_(row.kind, name), row.name);
@@ -108,7 +115,16 @@ function slapsLegacyResolveSubmissionAliases(workbook, data) {
     if (name) data[field] = name;
   }
   if (slapsLegacyEloKey(data.player1) && slapsLegacyEloKey(data.player1) === slapsLegacyEloKey(data.player2)) {
-    throw new Error('Choose two different players. One of the names may have been merged.');
+    slapsLegacyAdminFail_('Choose two different players. One of the names may have been merged.', 'invalid_request');
+  }
+  for (const field of ['player1', 'player2']) {
+    if (catalogue.entries.get(slapsLegacyCatalogueKey_('player', data[field]))?.row.archived) {
+      slapsLegacyAdminFail_(data[field] + ' is archived. Choose another player or contact an admin.', 'archived_player');
+    }
+  }
+  if ((!allowFixture || !data.fixture_id) && typeof slapsManagedTournamentEnabled_ === 'function' &&
+      slapsManagedTournamentEnabled_(workbook) && slapsManagedFind_(slapsManagedRead_(workbook), data.competitionname)) {
+    slapsLegacyAdminFail_('Record this result from the tournament scorecard.', 'fixture_required');
   }
 }
 
@@ -129,7 +145,7 @@ function slapsLegacyAliases_(values, canonical) {
   return [...unique.values()];
 }
 
-function slapsLegacyCatalogueChanges_(catalogue, kind, sources, target, nationality) {
+function slapsLegacyCatalogueChanges_(catalogue, kind, sources, target, nationality, profile) {
   const beforeKeys = new Set(sources.map(name => slapsLegacyCatalogueKey_(kind, name)));
   const afterKey = slapsLegacyCatalogueKey_(kind, target);
   const after = catalogue.entries.get(afterKey)?.row;
@@ -142,7 +158,7 @@ function slapsLegacyCatalogueChanges_(catalogue, kind, sources, target, national
   const oldAliases = [...beforeKeys].flatMap(key => catalogue.entries.get(key)?.row.aliases || []);
   const inherited = kind === 'competition' ? [after, ...[...beforeKeys].map(key => catalogue.entries.get(key)?.row)]
     .filter(row => row?.format) : [];
-  const settings = slapsLegacyCompetitionSettings_(after?.format ? after :
+  const settings = kind === 'player' ? slapsLegacyPlayerSettings_(profile) : slapsLegacyCompetitionSettings_(after?.format ? after :
     inherited.find(row => row.world_championship) || inherited.find(row => row.format === 'league_knockout') || inherited[0]);
   return [{ key: afterKey, row: { kind, name: target, nationality: nationality || '',
     aliases: slapsLegacyAliases_([...(after?.aliases || []), ...oldAliases, ...sources], target), ...settings } },
@@ -153,7 +169,7 @@ function slapsLegacyAdminManagePlan_(change, matches, ratings, catalogue) {
   const operation = change?.kind;
   const competing = ['competition_merge', 'competition_rename', 'competition_edit'].includes(operation);
   const merging = operation === 'competition_merge' || operation === 'player_merge';
-  if (!competing && !['player_edit', 'player_merge'].includes(operation)) {
+  if (!competing && !['player_edit', 'player_merge', 'player_archive'].includes(operation)) {
     slapsLegacyAdminFail_('Choose a player or competition change.', 'invalid_request');
   }
   const lists = slapsLegacyAdminLists_(matches, ratings, catalogue);
@@ -169,6 +185,18 @@ function slapsLegacyAdminManagePlan_(change, matches, ratings, catalogue) {
   const sources = [...sourceKeys].map(key => names.get(key));
   if (sources.some(item => !item)) slapsLegacyAdminFail_(competing ? 'A selected competition could not be found.' : 'The player could not be found.', 'not_found');
   const source = sources[0];
+  if (operation === 'player_archive') {
+    if (typeof change.archived !== 'boolean' || change.archived === Boolean(source.archived)) {
+      slapsLegacyAdminFail_('Choose a different archive status for this player.', 'invalid_request');
+    }
+    const { player_name: name, nationality, aliases } = source;
+    const key = slapsLegacyCatalogueKey_('player', name);
+    return { operation, canCommit: true, matchUpdates: [], removedMatchIds: [], ratingUpdates: [],
+      matchCount: 0, ratingsChanged: 0, catalogueChanges: [{ key, row: { kind: 'player', name, nationality, aliases,
+        ...slapsLegacyPlayerSettings_(change) } }],
+      message: change.archived ? 'The player’s ratings and match history will be kept. New results can be recorded after restoration.' :
+        'The player can be selected for new results again.' };
+  }
   if (operation === 'competition_edit') {
     const key = slapsLegacyCatalogueKey_('competition', source.name);
     const previous = catalogue.entries.get(key)?.row;
@@ -203,7 +231,7 @@ function slapsLegacyAdminManagePlan_(change, matches, ratings, catalogue) {
   const nationality = merging ? targetItem.nationality || source.nationality : String(change.nationality || '').trim().toUpperCase();
   if (nationality && !/^[A-Z]{2}$/.test(nationality)) slapsLegacyAdminFail_('Select a valid nationality.', 'invalid_request');
   if (!merging && from === to && nationality === source.nationality) slapsLegacyAdminFail_('Change the name or nationality first.', 'invalid_request');
-  const catalogueChanges = slapsLegacyCatalogueChanges_(catalogue, 'player', [from], to, nationality);
+  const catalogueChanges = slapsLegacyCatalogueChanges_(catalogue, 'player', [from], to, nationality, merging ? targetItem : source);
   const plan = from === to ? { can_commit: true, ratings: [], matchUpdates: [], removedMatchIds: [] } :
     slapsPlanLegacyPlayerChange({ mode: merging ? 'merge' : 'rename', matches, ratings,
       players: lists.players, source: from, target: to, resolutions: change.resolutions,

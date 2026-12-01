@@ -1,8 +1,10 @@
+const SLAPS_LEGACY_MATCH_STAGES = ['league', 'knockout', 'quarter_final', 'semi_final', 'final', 'third_place'];
+
 // Only stage labels and competition settings are editable through this plan.
 // Placements are projected separately from the original saved match results.
 function slapsPlanLegacyCompetitionEdit_(change, matches, competition, currentDetails) {
   const key = slapsLegacyEloKey;
-  const validStages = new Set(['', 'league', 'knockout', 'quarter_final', 'semi_final', 'final', 'third_place']);
+  const validStages = new Set(['', ...SLAPS_LEGACY_MATCH_STAGES]);
   function fail(message, code = 'invalid_request') {
     throw Object.assign(new Error(message), { code, slapsCode: code });
   }

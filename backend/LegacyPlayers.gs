@@ -131,7 +131,7 @@ function slapsPlanLegacyPlayerChange({ mode, matches, ratings, players = [], sou
   const liveRating = player => liveRatings.find(row => key(row.player_name) === player);
   function applyMatch(id, replacement) {
     const plan = slapsPlanLegacyEloChange({ matches: [...liveMatches.values()], ratings: liveRatings,
-      matchId: id, replacement });
+      matchId: id, replacement, playedOrder: true });
     if (plan.match) liveMatches.set(id, plan.match);
     else liveMatches.delete(id);
     for (const update of plan.matchUpdates) Object.assign(liveMatches.get(update.match_id), update.changes);

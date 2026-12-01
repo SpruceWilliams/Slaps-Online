@@ -10,6 +10,7 @@ export const readSlapsLegacySheet = (function () {
     [...matchColumns[index], String.fromCharCode(65 + index)]);
   const directoryColumns = [['kind', 'string'], ['name', 'string'], ['nationality', 'string'], ['aliases', 'string']];
   const stageColumn = ['stage', 'string', 'Y'];
+  const playedDateColumn = ['played_date', 'string', 'Z'];
   const key = value => value.trim().toLowerCase().replace(/\s+/g, ' ');
 
   function requireValue(condition) {
@@ -47,7 +48,12 @@ export const readSlapsLegacySheet = (function () {
     });
   }
 
-  function legacyDay(value) {
+  function legacyDay(value, explicitDay) {
+    if (typeof explicitDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(explicitDay)) {
+      const time = Date.parse(explicitDay);
+      requireValue(Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === explicitDay);
+      return explicitDay;
+    }
     const parts = /^Date\((\d{4}),(\d{1,2}),(\d{1,2})\)$/.exec(value)?.slice(1).map(Number);
     requireValue(parts);
     const [year, month, day] = parts;
@@ -69,16 +75,23 @@ export const readSlapsLegacySheet = (function () {
     return column.label === 'stage';
   }
 
-  async function readMatches(read) {
+  async function selectMatches(read, range, columns, letters, usePlayedDate) {
+    if (usePlayedDate) {
+      const extended = await read('matches', 'A:Z', 'select ' + letters + ',Z');
+      if (extended.table?.cols?.at(-1)?.label === 'played_date') return select(extended, [...columns, playedDateColumn]);
+    }
+    return select(await read('matches', range, 'select ' + letters), columns);
+  }
+
+  async function readMatches(read, usePlayedDate) {
     const letters = matchColumns.map((_, i) => String.fromCharCode(65 + i)).join(',');
-    const [table, stage] = await Promise.all([read('matches', 'A:W', 'select ' + letters), hasStage(read)]);
-    const rows = select(table, matchColumns);
+    const [rows, stage] = await Promise.all([selectMatches(read, 'A:W', matchColumns, letters, usePlayedDate), hasStage(read)]);
     const ids = new Set();
     requireValue(rows.length > 0);
     for (const row of rows) {
       requireValue(Number.isSafeInteger(row.match_id) && row.match_id > 0 && !ids.has(row.match_id));
       ids.add(row.match_id);
-      row.date = legacyDay(row.date);
+      row.date = legacyDay(row.date, row.played_date);
       const first = key(row.player1), second = key(row.player2);
       requireValue(first && second && first !== second && [first, second].includes(key(row.winner)) &&
         row.match_type.trim() && typeof row.elo_applied === 'boolean');
@@ -113,9 +126,9 @@ export const readSlapsLegacySheet = (function () {
     return rows;
   }
 
-  async function readActivity(read) {
-    const letters = activityColumns.map(([, , letter]) => letter);
-    const rows = select(await read('matches', 'A:Q', 'select ' + letters.join(',')), activityColumns);
+  async function readActivity(read, usePlayedDate) {
+    const letters = activityColumns.map(([, , letter]) => letter).join(',');
+    const rows = await selectMatches(read, 'A:Q', activityColumns, letters, usePlayedDate);
     const ids = new Set();
     for (const row of rows) {
       const names = [row.player1, row.player2].map(key);
@@ -123,7 +136,7 @@ export const readSlapsLegacySheet = (function () {
         names[0] && names[1] && names[0] !== names[1] && names.includes(key(row.winner)) &&
         typeof row.elo_applied === 'boolean');
       ids.add(row.match_id);
-      row.date = legacyDay(row.date);
+      row.date = legacyDay(row.date, row.played_date);
     }
     return rows;
   }
@@ -148,11 +161,11 @@ export const readSlapsLegacySheet = (function () {
     });
   }
 
-  return async function (action, { sheetId, signal = AbortSignal.timeout(3000) } = {}) {
+  return async function (action, { sheetId, signal = AbortSignal.timeout(3000), usePlayedDate = false } = {}) {
     requireValue(typeof sheetId === 'string' && /^[A-Za-z0-9_-]+$/.test(sheetId));
     const read = (sheet, range, selection) => query(sheetId, sheet, range, selection, signal);
-    if (action === 'matches') return readMatches(read);
-    if (action === 'rating_activity') return readActivity(read);
+    if (action === 'matches') return readMatches(read, usePlayedDate);
+    if (action === 'rating_activity') return readActivity(read, usePlayedDate);
     if (action === 'rating_rows') return readRatings(read);
     if (action === 'directory_rows') return readDirectory(read);
     throw new Error('This action needs the original Slaps API.');

@@ -188,6 +188,7 @@
     const count = Number(event.matchCount);
     if (Number.isInteger(count) && count > 0) meta.append(" · ", count + (count === 1 ? " match" : " matches"));
     if (event.status === "cancelled") meta.append(" · Cancelled");
+    else if (event.status === "completed") meta.append(" · Completed");
     const arrow = element("span", "→", "event-archive-arrow");
     arrow.setAttribute("aria-hidden", "true");
     summary.append(meta);
