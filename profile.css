@@ -15,6 +15,50 @@
 .profile-meta { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .55rem; margin: 0; color: var(--muted); }
 .profile-meta .country-flag { margin-right: .1rem; }
 
+.profile-loading { flex-direction: column; gap: .35rem; text-align: center; }
+.profile-loading-deck { position: relative; width: 7rem; height: 4.8rem; }
+.profile-playing-card {
+  --card-x: 0rem;
+  --card-y: -.32rem;
+  --card-angle: 0deg;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  width: 2.65rem;
+  height: 3.65rem;
+  margin: auto;
+  border: 1px solid var(--control-border);
+  border-radius: .4rem;
+  background: var(--surface-2);
+  color: var(--green);
+  box-shadow: 0 3px 5px #102a2026;
+  font: 1.5rem/1 Georgia, serif;
+  transform: translate(var(--card-x), var(--card-y)) rotate(var(--card-angle));
+  animation: profile-card-shuffle 2.3s ease-in-out 2;
+}
+.profile-playing-card::before,
+.profile-playing-card::after { position: absolute; content: attr(data-rank); font-size: .62rem; font-weight: bold; }
+.profile-playing-card::before { top: .28rem; left: .29rem; }
+.profile-playing-card::after { right: .29rem; bottom: .28rem; transform: rotate(180deg); }
+.profile-playing-card:first-child {
+  --card-x: -1.37rem;
+  --card-y: .13rem;
+  --card-angle: -23deg;
+}
+.profile-playing-card:nth-child(2) {
+  --card-x: 1.37rem;
+  --card-y: .13rem;
+  --card-angle: 23deg;
+  color: var(--pink);
+  animation-delay: .09s;
+}
+.profile-playing-card:last-child { background: var(--surface); animation-delay: .15s; }
+@keyframes profile-card-shuffle {
+  38%, 52% { transform: translate(calc(var(--card-x) * .12), .24rem) rotate(calc(var(--card-angle) * .12)); }
+}
+@media (prefers-reduced-motion: reduce) { .profile-playing-card { animation: none; } }
+
 .profile-detail, .profile-sections { display: grid; gap: 1rem; min-width: 0; }
 .profile-metrics, .profile-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; margin: .85rem 0 0; }
 .profile-metrics > div, .profile-facts > div { border: 1px solid var(--border); border-radius: 7px; min-width: 0; padding: .65rem .75rem; }

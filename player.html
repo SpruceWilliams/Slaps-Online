@@ -6,7 +6,7 @@
   <title>Player stats | Slaps Online</title>
   <link rel="icon" href="favicon.png" type="image/png" sizes="96x96">
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="profile.css">
+  <link rel="stylesheet" href="profile.css?v=card-shuffle-1">
   <link rel="preconnect" href="https://script.google.com" crossorigin>
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
   <link rel="modulepreload" href="js/legacy-read.js?v=legacy-admin-2">
@@ -40,8 +40,13 @@
         </div>
         <div id="recent-form" class="recent-form" hidden></div>
       </div>
-      <div id="loadingIndicator" class="loading" role="status">
-        <div class="spinner" aria-hidden="true"></div><span>Loading player statistics…</span>
+      <div id="loadingIndicator" class="loading profile-loading" role="status">
+        <div class="profile-loading-deck" aria-hidden="true">
+          <span class="profile-playing-card" data-rank="K">♣&#xfe0e;</span>
+          <span class="profile-playing-card" data-rank="Q">♦&#xfe0e;</span>
+          <span class="profile-playing-card" data-rank="A">♠&#xfe0e;</span>
+        </div>
+        <span>Loading player statistics…</span>
       </div>
       <p id="profile-error" class="muted" role="status" hidden></p>
       <dl id="playerSummary" class="profile-metrics" hidden></dl>
