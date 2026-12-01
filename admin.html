@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Admin · Slaps Online</title>
+  <link rel="icon" href="favicon.png" type="image/png" sizes="96x96">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="forms.css">
+  <script src="js/config.js?v=legacy-rankings-2" defer></script>
+  <script src="js/api.js?v=legacy-rankings-2" defer></script>
+  <script src="js/admin.js?v=legacy-admin-1" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html" aria-label="Slaps Online home">
+        <img class="site-logo" src="isfpink.svg" alt="">
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="ratingtable.html?v=legacy-rankings-2">Rankings</a>
+        <a href="matchtable.html?v=legacy-rankings-2">Matches</a>
+        <a href="index.html#events">Events</a>
+        <a href="https://www.slapsgame.co.uk/">Play online ↗</a>
+      </nav>
+      <button type="button" class="theme-toggle" data-theme-toggle aria-label="Appearance"></button>
+    </div>
+  </header>
+  <main id="main" class="container stack admin-page">
+    <section class="page-intro" aria-labelledby="admin-title">
+      <h1 id="admin-title">Admin Login</h1>
+    </section>
+    <p id="admin-status" class="status-message" role="status" tabindex="-1">Checking admin access…</p>
+    <noscript><p>Enable JavaScript to use Admin.</p></noscript>
+
+    <form id="admin-login" class="card admin-login" method="post">
+      <label for="admin-password">Password</label>
+      <div class="password-field">
+        <input id="admin-password" type="password" required maxlength="256" autocomplete="current-password" disabled>
+        <button class="password-toggle" id="toggle-password" type="button" aria-controls="admin-password" aria-label="Show password" disabled>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true" focusable="false">
+            <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"></path>
+            <circle cx="12" cy="12" r="2.5"></circle>
+            <path id="password-visible-slash" d="M4 4l16 16" hidden></path>
+          </svg>
+        </button>
+      </div>
+      <div class="form-actions">
+        <button class="button button-primary" id="admin-sign-in" type="submit" disabled>Sign in</button>
+        <button id="retry-admin-status" type="button" hidden>Check connection again</button>
+      </div>
+    </form>
+
+    <section id="admin-dashboard" class="stack" hidden>
+      <section class="card" aria-labelledby="results-heading">
+        <div class="admin-toolbar">
+          <h2 id="results-heading" tabindex="-1">Results</h2>
+          <div class="form-actions">
+            <button class="text-button" id="admin-refresh" type="button">Refresh results</button>
+            <button class="text-button" id="admin-logout" type="button">Sign out</button>
+          </div>
+        </div>
+        <label class="form-field">Find a result
+          <input id="result-filter" type="search" placeholder="Player, competition, match ID or date" aria-controls="result-list">
+        </label>
+        <div id="result-list" class="admin-list"></div>
+        <nav id="result-pages" class="form-actions" aria-label="Admin result pages" hidden>
+          <button id="result-previous" type="button" aria-label="Previous page of results">Previous</button>
+          <span id="result-range" class="muted" role="status"></span>
+          <button id="result-next" type="button" aria-label="Next page of results">Next</button>
+        </nav>
+      </section>
+
+      <form id="edit-match" class="card admin-editor" method="post" hidden>
+        <h2 id="edit-match-title" tabindex="-1">Edit result</h2>
+        <p class="muted" id="edit-rating-status"></p>
+        <fieldset id="edit-fields" class="entry-section">
+          <legend>Match details</legend>
+          <div class="form-grid">
+            <label class="form-field">Date played <input type="date" name="date" required></label>
+            <div class="form-field"><span>Match type</span><strong id="edit-match-type"></strong></div>
+            <label class="form-field">Player 1 <input name="player1" list="result-players" maxlength="80" required></label>
+            <label class="form-field">Player 2 <input name="player2" list="result-players" maxlength="80" required></label>
+            <label class="form-field">Winner
+              <select name="winner" required>
+                <option value="">Select the winner</option>
+                <option value="1">Player 1</option>
+                <option value="2">Player 2</option>
+              </select>
+            </label>
+            <label class="form-field">Referee <input name="referee" maxlength="80"></label>
+            <label class="form-field">Competition name <input name="competition_name" maxlength="120"></label>
+            <label class="form-field" id="admin-match-stage" hidden>Tournament stage
+              <select name="stage"><option value="">Stage not recorded</option></select>
+            </label>
+          </div>
+          <datalist id="result-players"></datalist>
+          <fieldset class="entry-section">
+            <legend>Scores and cards</legend>
+            <div class="form-grid paired-scores">
+              <div class="score-column">
+                <h3 id="score-player1">Player 1</h3>
+                <label class="form-field">Rounds won <span class="sr-only">by Player 1</span><input name="player1_games" type="number" step="1" inputmode="numeric"></label>
+                <label class="form-field">Slaps won <span class="sr-only">by Player 1</span><input name="player1_slaps" type="number" step="1" inputmode="numeric"></label>
+                <label class="form-field">Yellow cards <span class="sr-only">for Player 1</span><input name="player1_yellow" type="number" step="1" inputmode="numeric"></label>
+                <label class="form-field">Red cards <span class="sr-only">for Player 1</span><input name="player1_red" type="number" step="1" inputmode="numeric"></label>
+              </div>
+              <div class="score-column">
+                <h3 id="score-player2">Player 2</h3>
+                <label class="form-field">Rounds won <span class="sr-only">by Player 2</span><input name="player2_games" type="number" step="1" inputmode="numeric"></label>
+                <label class="form-field">Slaps won <span class="sr-only">by Player 2</span><input name="player2_slaps" type="number" step="1" inputmode="numeric"></label>
+                <label class="form-field">Yellow cards <span class="sr-only">for Player 2</span><input name="player2_yellow" type="number" step="1" inputmode="numeric"></label>
+                <label class="form-field">Red cards <span class="sr-only">for Player 2</span><input name="player2_red" type="number" step="1" inputmode="numeric"></label>
+              </div>
+            </div>
+          </fieldset>
+        </fieldset>
+        <div class="form-actions">
+          <button class="button button-primary" id="preview-edit" type="submit">Preview changes</button>
+          <button id="preview-removal" type="button">Preview deletion</button>
+          <button class="text-button" id="cancel-edit" type="button">Close result</button>
+        </div>
+        <section class="subcard" id="match-preview" aria-labelledby="preview-title" hidden>
+          <h3 id="preview-title" tabindex="-1">Review changes</h3>
+          <p id="preview-summary"></p>
+          <dl id="preview-fields" hidden></dl>
+          <p class="muted" id="preview-message" hidden></p>
+          <div class="form-actions">
+            <button id="apply-match" class="button button-primary" type="button">Save changes</button>
+            <button id="cancel-preview" class="text-button" type="button">Cancel preview</button>
+          </div>
+        </section>
+      </form>
+    </section>
+  </main>
+</body>
+</html>
