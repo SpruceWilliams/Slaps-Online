@@ -30,6 +30,7 @@
       image.src = "assets/flags/" + code + ".webp";
     } else {
       const points = [...code].map(letter => (0x1f1e6 + letter.charCodeAt(0) - 65).toString(16));
+      image.className = "country-flag-twemoji";
       image.src = "https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/svg/" + points.join("-") + ".svg";
     }
     image.alt = decorative ? "" : wrapper.title;
@@ -81,14 +82,20 @@
 
   async function getLegacyReads() {
     if (!legacyReads) {
-      legacyReads = import("./legacy-read.js?v=legacy-admin-2")
+      legacyReads = import("./legacy-read.js?v=results-speed-1")
         .then(() => {
           let storage;
           try { storage = window.sessionStorage; }
           catch { /* Public results are still available when storage is disabled. */ }
-          const refresh = new URLSearchParams(window.location.search).has("fresh") ||
+          const requireApi = new URLSearchParams(window.location.search).has("fresh");
+          const refresh = requireApi ||
             window.performance?.getEntriesByType?.("navigation")?.[0]?.type === "reload";
-          return window.createSlapsLegacyReads(read, { storage, endpoint: window.API.BASE, refresh });
+          const sheetId = window.API.SHEET_ID;
+          const readSheet = sheetId ? async action => {
+            const { readSlapsLegacySheet } = await import("./legacy-sheet.js?v=results-speed-1");
+            return readSlapsLegacySheet(action, { sheetId });
+          } : undefined;
+          return window.createSlapsLegacyReads(read, { storage, endpoint: window.API.BASE, refresh, requireApi, readSheet });
         })
         .catch(error => { legacyReads = undefined; throw error; });
     }

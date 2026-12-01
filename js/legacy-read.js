@@ -1,7 +1,9 @@
-window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refresh = false } = {}) {
+window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refresh = false, requireApi = false, readSheet } = {}) {
   const lists = new Map();
+  const sheetLists = new Map();
   const cacheAge = 60000;
-  const cachePrefix = 'slaps-legacy-results-v3:' + endpoint + ':';
+  const cachePrefix = 'slaps-legacy-results-v4:' + endpoint + ':';
+  const requireApiKey = cachePrefix + 'after-write';
   const publicFields = {
     matches: ('match_id date player1 player2 winner player1_games player2_games player1_slaps player2_slaps ' +
       'player1_yellow player1_red player2_yellow player2_red referee match_type competition_name stage elo_applied ' +
@@ -12,11 +14,83 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
   };
   let matchSource;
   let normalizedMatches;
+  let bypassSheet = requireApi;
+  try { bypassSheet ||= Boolean(readSheet) && Number(storage?.getItem(requireApiKey)) > Date.now(); }
+  catch { /* The normal read path is still available without browser storage. */ }
   const text = value => typeof value === 'string' ? value.trim() : '';
   const key = value => text(value).normalize('NFC').toLowerCase().replace(/\s+/g, ' ');
   const number = value => (typeof value === 'number' || text(value)) && Number.isFinite(Number(value)) ? Number(value) : null;
   const rated = row => row.elo_applied === true || key(row.elo_applied) === 'true';
   const rankReason = 'The public match records do not establish earlier world rankings.';
+
+  function sheetRows(action) {
+    const current = sheetLists.get(action);
+    if (current?.expires > Date.now()) return current.promise;
+    const entry = { expires: Infinity };
+    entry.promise = Promise.resolve().then(() => readSheet(action)).then(result => {
+      entry.expires = Date.now() + cacheAge;
+      return result;
+    }).catch(error => {
+      // Avoid retrying the same unavailable projection several times on one page.
+      entry.expires = Date.now() + cacheAge;
+      throw error;
+    });
+    sheetLists.set(action, entry);
+    return entry.promise;
+  }
+
+  function officialRatings(ratings, matches) {
+    // Match the original Apps Script's last-five display. It reads the sheet's physical order.
+    const form = new Map();
+    for (let index = matches.length - 1; index >= 0; index--) {
+      const match = matches[index];
+      const [first, second, winner] = [match.player1, match.player2, match.winner].map(text);
+      if (!rated(match) || !first || !second || !winner) continue;
+      for (const player of [first, second]) {
+        const previous = form.get(player) || '';
+        if (previous.length < 5) form.set(player, previous + (player === winner ? 'W' : 'L'));
+      }
+    }
+    return ratings.filter(row => Number(row.games_played) >= 5)
+      .map(row => ({ ...row, flag: text(row.flag) || 'GB', form5: (form.get(row.player_name) || '').padEnd(5, '-') }))
+      .sort((a, b) => Number(b.elo) - Number(a.elo));
+  }
+
+  async function loadRows(action) {
+    if (readSheet && !bypassSheet) {
+      try {
+        if (action === 'matches') {
+          return (await sheetRows('matches')).slice().sort((a, b) => Number(a.match_id) - Number(b.match_id));
+        }
+        if (action === 'ratings') {
+          const [ratings, matches] = await Promise.all([sheetRows('rating_rows'), sheetRows('matches')]);
+          return officialRatings(ratings, matches);
+        }
+        if (action === 'players') {
+          const ratings = await sheetRows('rating_rows');
+          return [...new Set(ratings.map(row => text(row.player_name)).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+        }
+        if (action === 'player_details' || action === 'competition_aliases') {
+          const directory = sheetRows('directory_rows');
+          if (action === 'competition_aliases') {
+            return (await directory).filter(row => row.kind === 'competition' && row.aliases.length)
+              .map(({ name, aliases }) => ({ name, aliases }));
+          }
+          const [ratings, entries] = await Promise.all([sheetRows('rating_rows'), directory]);
+          const players = new Map(ratings.map(row => [key(row.player_name),
+            { player_name: text(row.player_name), nationality: country(row.flag), aliases: [] }]));
+          for (const entry of entries) {
+            if (entry.kind === 'player') {
+              players.set(key(entry.name), { player_name: players.get(key(entry.name))?.player_name || entry.name,
+                nationality: country(entry.nationality), aliases: entry.aliases });
+            }
+          }
+          return [...players.values()].sort((a, b) => a.player_name.localeCompare(b.player_name));
+        }
+      } catch { /* The original API handles unavailable or incompatible sheet projections. */ }
+    }
+    return read(action, {});
+  }
 
   function rows(action) {
     const cached = lists.get(action);
@@ -33,7 +107,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
       return entry.promise;
     }
     const entry = { expires: Infinity };
-    entry.promise = Promise.resolve().then(() => read(action, {})).then(result => {
+    entry.promise = Promise.resolve().then(() => loadRows(action)).then(result => {
       if (!Array.isArray(result)) throw new Error('The public endpoint returned an unexpected response.');
       const fields = publicFields[action];
       const visible = fields ? result.map(row =>
@@ -290,6 +364,10 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
 
   function clear() {
     lists.clear();
+    sheetLists.clear();
+    bypassSheet = true;
+    try { if (readSheet) storage?.setItem(requireApiKey, String(Date.now() + cacheAge)); }
+    catch { /* This instance still uses the original API after a write. */ }
     matchSource = normalizedMatches = undefined;
     for (const action of ['ratings', 'matches', 'players', 'competitions', 'player_details', 'competition_aliases']) {
       try { storage?.removeItem(cachePrefix + action); }

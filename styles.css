@@ -199,6 +199,8 @@ button:disabled { cursor: default; opacity: .65; }
 .player-link:hover { text-decoration: underline; }
 .country-flag { display: inline-flex; flex: none; width: 24px; height: 16px; vertical-align: middle; align-items: center; justify-content: center; }
 .country-flag img { display: block; width: 24px; height: 16px; object-fit: contain; }
+/* The flag artwork occupies 26 of the 36 rows in the Twemoji canvas. */
+.country-flag img.country-flag-twemoji { width: 22px; height: 22px; }
 .form-result {
   display: inline-grid;
   place-items: center;
