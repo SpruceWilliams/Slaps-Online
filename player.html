@@ -6,15 +6,15 @@
   <title>Player stats | Slaps Online</title>
   <link rel="icon" href="favicon.png" type="image/png" sizes="96x96">
   <link rel="stylesheet" href="styles.css?v=public-audit-1">
-  <link rel="stylesheet" href="profile.css?v=champion-profile-1">
+  <link rel="stylesheet" href="profile.css?v=profile-rank-1">
   <link rel="preconnect" href="https://docs.google.com" crossorigin>
   <link rel="preconnect" href="https://script.google.com" crossorigin>
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
-  <link rel="modulepreload" href="js/legacy-read.js?v=champion-profile-1">
+  <link rel="modulepreload" href="js/legacy-read.js?v=profile-rank-1">
   <link rel="modulepreload" href="js/legacy-sheet.js?v=managed-release-1">
   <script src="js/config.js?v=managed-release-1" defer></script>
-  <script src="js/api.js?v=champion-profile-1" defer></script>
-  <script src="js/player.js?v=champion-profile-1" defer></script>
+  <script src="js/api.js?v=profile-rank-1" defer></script>
+  <script src="js/player.js?v=profile-rank-1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to content</a>
@@ -36,15 +36,9 @@
     <div><a class="link-soft" href="ratingtable.html?v=legacy-rankings-2">← Back to rankings</a></div>
     <section class="card profile-overview" aria-labelledby="playerTitle">
       <div class="card-head">
-        <div class="profile-identity">
-          <div>
-            <h1 id="playerTitle">Player</h1>
-            <p id="player-status" class="profile-meta" hidden></p>
-          </div>
-          <a id="profile-champion" class="profile-champion" hidden>
-            <img width="324" height="435" alt="" decoding="async">
-            <span>Reigning world champion</span>
-          </a>
+        <div>
+          <h1 id="playerTitle">Player</h1>
+          <p id="player-status" class="profile-meta" hidden></p>
         </div>
         <div id="recent-form" class="recent-form" hidden></div>
       </div>

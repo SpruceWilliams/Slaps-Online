@@ -74,7 +74,7 @@
 
   async function getLegacyReads() {
     if (!legacyReads) {
-      legacyReads = import("./legacy-read.js?v=champion-profile-1")
+      legacyReads = import("./legacy-read.js?v=profile-rank-1")
         .then(() => {
           let storage;
           try { storage = window.sessionStorage; }

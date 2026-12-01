@@ -459,17 +459,9 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     }
     const settingsByName = new Map(settings.map(row => [key(row.name), row]));
     const honours = [];
-    let reigning;
-    const today = localDay();
-    function add(honour, playerName, completed) {
+    function add(honour, playerName) {
       const owner = resolve(entries, links.get(key(playerName)) || playerName);
       if (owner?.id === playerId) honours.push(honour);
-      const date = day(honour.date);
-      if (!completed || honour.place !== 1 || honour.world_championship !== true || !date || date > today) return;
-      if (!reigning || date > reigning.date ||
-          (date === reigning.date && honour.event_id < reigning.honour.event_id)) {
-        reigning = { honour, date, playerId: owner?.id };
-      }
     }
     for (const [id, event] of competitions) {
       const config = settingsByName.get(id);
@@ -482,18 +474,13 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
       for (const { place, player_id, date: leagueDate } of placements) {
         const date = league ? leagueDate : day(place === 3 ? bracket.third_place.date : bracket.final.date);
         add({ event_id: event.name, event_name: event.name, date, place, world_championship: worldChampionship,
-          title: titles[place - 1] }, player_id, Boolean(bracket?.final));
+          title: titles[place - 1] }, player_id);
       }
     }
     for (const event of past) {
-      const completedChampionship = event.status === 'completed' && event.world_championship === true;
-      for (const honour of event.podium || []) add(honour, honour.player_name, completedChampionship);
+      for (const honour of event.podium || []) add(honour, honour.player_name);
     }
-    return {
-      honours: honours.sort((a, b) => b.date.localeCompare(a.date) || a.event_name.localeCompare(b.event_name)),
-      // A failed managed read may hide a more recent title than the archive has.
-      current_world_championship: managed !== null && reigning?.playerId === playerId ? reigning.honour : null
-    };
+    return honours.sort((a, b) => b.date.localeCompare(a.date) || a.event_name.localeCompare(b.event_name));
   }
 
   function rankProgression(matches, players, name, today) {
@@ -633,7 +620,9 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
         directory(), matchRows(), optionalRows('competition_aliases'), playerLinks(), managedEvents
       ]);
       const selected = resolve(entries, params.player || params.id || params.name);
-      return selected ? { ...selected, ...await profileHonours(matches, settings, links, { entries, playerId: selected.id, managed }) } : null;
+      if (!selected) return null;
+      const honours = await profileHonours(matches, settings, links, { entries, playerId: selected.id, managed });
+      return { ...selected, honours };
     }
     if (action === 'player_directory') {
       const entries = await directory();

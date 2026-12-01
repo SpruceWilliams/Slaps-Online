@@ -84,16 +84,6 @@
     }
   }
 
-  function renderChampion() {
-    const championship = profile.current_world_championship;
-    if (!championship?.event_id || !championship.event_name) return;
-    const badge = byId('profile-champion');
-    badge.href = idLink('competition.html', 'comp', championship.event_id);
-    badge.setAttribute('aria-label', `Reigning world champion · ${championship.event_name}`);
-    badge.querySelector('img').src = 'assets/world-champion.png';
-    badge.hidden = false;
-  }
-
   function renderHonours() {
     const section = byId('profile-honours');
     const entries = (Array.isArray(profile.honours) ? profile.honours : [])
@@ -571,7 +561,6 @@
       title.textContent = profile.name;
       document.title = `${profile.name} | Slaps Online`;
       status();
-      renderChampion();
       renderHonours();
       includeFriendlies.checked = profile.elo == null;
       const choices = new Map(matches.filter(row => row.competition_name).map(row => [eventKey(row), row.competition_name]));
