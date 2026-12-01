@@ -60,9 +60,17 @@
       const country = new Intl.DisplayNames(['en-GB'], { type: 'region', fallback: 'none' }).of(code);
       if (country) target.append(document.createTextNode(country));
     }
-    const label = { archived: 'Archived', inactive: 'Inactive', unrated: 'Unrated', unranked: 'Unranked',
-      unavailable: 'Ranking unavailable' }[profile.rank_status];
-    if (label) {
+    const rank = profile.rank;
+    if (profile.rank_status === 'ranked' && Number.isInteger(rank) && rank > 0) {
+      if (target.childNodes.length) target.append(document.createTextNode(' · '));
+      const ranking = document.createElement('a');
+      ranking.href = 'ratingtable.html#elo-full';
+      ranking.className = 'profile-world-rank';
+      ranking.textContent = `World rank #${rank}`;
+      target.append(ranking);
+    } else {
+      const label = { archived: 'Archived', inactive: 'Inactive', unrated: 'Unrated', unranked: 'Unranked',
+        unavailable: 'Ranking unavailable' }[profile.rank_status] || 'Ranking unavailable';
       if (target.childNodes.length) target.append(document.createTextNode(' · '));
       target.append(document.createTextNode(label));
     }
@@ -74,6 +82,16 @@
       note.textContent = `${linked} ${linked === 1 ? 'match was' : 'matches were'} recorded under a linked name. Elo and its history use this profile’s saved ratings.`;
       target.after(note);
     }
+  }
+
+  function renderChampion() {
+    const championship = profile.current_world_championship;
+    if (!championship?.event_id || !championship.event_name) return;
+    const badge = byId('profile-champion');
+    badge.href = idLink('competition.html', 'comp', championship.event_id);
+    badge.setAttribute('aria-label', `Reigning world champion · ${championship.event_name}`);
+    badge.querySelector('img').src = 'assets/world-champion.png';
+    badge.hidden = false;
   }
 
   function renderHonours() {
@@ -553,6 +571,7 @@
       title.textContent = profile.name;
       document.title = `${profile.name} | Slaps Online`;
       status();
+      renderChampion();
       renderHonours();
       includeFriendlies.checked = profile.elo == null;
       const choices = new Map(matches.filter(row => row.competition_name).map(row => [eventKey(row), row.competition_name]));

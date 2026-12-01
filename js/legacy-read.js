@@ -257,7 +257,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     const dates = new Map();
     for (const row of matches) {
       const played = day(row.date);
-      for (const name of [row.player1, row.player2]) {
+      for (const name of [row.player1, row.player2].map(key)) {
         if (name && played > (dates.get(name) || '')) dates.set(name, played);
       }
     }
@@ -275,30 +275,37 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     return Date.parse(lastPlayed + 'T00:00:00Z') <= cutoff;
   }
 
-  async function worldRankings(inactiveOnly) {
-    const [ratings, matches, links, directory] = await Promise.all([
+  async function leaderboardState() {
+    const [ratings, activity, links, directory] = await Promise.all([
       latestRatings(), rows('rating_activity'), playerLinks(), optionalRows('player_links')
     ]);
-    const dates = activityDates(matches);
+    const dates = activityDates(activity);
     const archived = new Set(directory.filter(row => row.archived === true).map(row => key(row.player_name)));
-    return ratings.filter(row => !links.get(key(row.player_name)) && !archived.has(key(row.player_name)) &&
-      isInactive(row.games_played, dates.get(row.player_name)) === inactiveOnly);
+    const eligible = ratings.filter(row => {
+      const name = key(row.player_name);
+      return row.games_played >= 5 && !links.get(name) && !archived.has(name);
+    });
+    const entries = eligible.map(row => ({ row, inactive: isInactive(row.games_played, dates.get(key(row.player_name))) }));
+    return { ratings, dates, links, archived, entries };
+  }
+
+  async function worldRankings(inactiveOnly) {
+    const { entries } = await leaderboardState();
+    return entries.filter(entry => entry.inactive === inactiveOnly).map(entry => entry.row);
   }
 
   async function directory(includeRegistered = true) {
-    const [matches, ratings, registered, playerDetails, links] = await Promise.all([
-      matchRows(), latestRatings(), includeRegistered ? rows('players') : [], optionalRows('player_details'), playerLinks()
+    const [matches, registered, playerDetails, leaderboard] = await Promise.all([
+      matchRows(), includeRegistered ? rows('players') : [], optionalRows('player_details'), leaderboardState()
     ]);
+    const { ratings, dates, links, archived: archivedNames, entries } = leaderboard;
     const details = new Map(playerDetails.map(row => [text(row.player_name), row]).filter(([name]) => name));
     const names = new Set([...registered.map(text), ...ratings.map(row => row.player_name), ...details.keys()].filter(Boolean));
-    const dates = activityDates(matches);
+    const savedRatings = new Map(ratings.map(row => [row.player_name, row]));
     const linkedTargets = new Set([...links.values()].filter(Boolean));
     const linkedMatches = new Map();
     let rank = 0;
-    const positions = new Map(ratings.filter(row => !links.get(key(row.player_name))).map(row => {
-      const inactive = isInactive(row.games_played, dates.get(row.player_name));
-      return [row.player_name, { row, inactive, rank: inactive || details.get(row.player_name)?.archived === true ? null : ++rank }];
-    }));
+    const positions = new Map(entries.map(({ row, inactive }) => [row.player_name, { inactive, rank: inactive ? null : ++rank }]));
     const recorded = new Map();
     for (const row of matches) {
       const projected = projectedMatch(row, links);
@@ -332,20 +339,20 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     }
     return [...names].filter(name => !links.get(key(name))).sort((a, b) => a.localeCompare(b)).map(name => {
       const position = positions.get(name);
-      const rating = position?.row;
+      const rating = savedRatings.get(name);
       const detail = details.get(name);
       const snapshot = recorded.get(name);
       const linkedRating = linkedTargets.has(name) ? number(detail?.elo) : null;
-      const count = (linkedRating === null ? null : number(detail?.games_played)) ?? snapshot?.count ?? 0;
+      const count = rating?.games_played ?? (linkedRating === null ? null : number(detail?.games_played)) ?? snapshot?.count ?? 0;
       const recordedElo = snapshot?.unresolved ? null : snapshot?.elo ?? null;
       const form = snapshot?.form.sort((a, b) => b.id - a.id).slice(0, 5).map(row => row.outcome).join('') || '';
       const nationality = typeof detail?.nationality === 'string' ? country(detail.nationality) : rating?.flag || '';
-      const archived = detail?.archived === true;
+      const archived = archivedNames.has(key(name));
       return { id: name, name, aliases: aliasesOf(detail?.aliases), nationality, elo: rating?.elo ?? linkedRating ?? recordedElo,
-        games_played: rating?.games_played ?? count, last_played: dates.get(name) || '', form5: rating?.form5 ?? form,
+        games_played: count, last_played: dates.get(key(name)) || '', form5: rating?.form5 ?? form,
         ...(linkedMatches.has(name) ? { linked_match_count: linkedMatches.get(name) } : {}),
         rank: position?.rank ?? null, ranked: position?.rank != null,
-        rank_status: archived ? 'archived' : position?.inactive ? 'inactive' : rating ? 'ranked' :
+        rank_status: archived ? 'archived' : position?.inactive ? 'inactive' : position?.rank != null ? 'ranked' :
           count >= 5 ? 'unavailable' : count ? 'unranked' : 'unrated',
         inactive: !archived && Boolean(position?.inactive), archived,
         rating_source: rating || linkedRating !== null ? 'current' : recordedElo === null ? '' : 'recorded', honours: [] };
@@ -438,32 +445,55 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
       .map(row => ({ place: row.place, player_id: row.player, name: row.player, date: finished }));
   }
 
-  async function historicalHonours(matches, settings, links, playerId) {
+  async function profileHonours(matches, settings, links, { entries, playerId, managed }) {
+    const { upcoming = [], in_progress = [], past = [] } = managed?.managed_tournaments ? managed : {};
+    const managedNames = new Set([...upcoming, ...in_progress, ...past].flatMap(event =>
+      [event.name, ...aliasesOf(event.aliases)]).map(key));
     const competitions = new Map();
     for (const row of matches) {
       const name = competitionName(row.competition_name);
-      if (!name) continue;
+      if (!name || managedNames.has(key(name))) continue;
       const id = key(name);
       if (!competitions.has(id)) competitions.set(id, { name, matches: [] });
       competitions.get(id).matches.push(row);
     }
     const settingsByName = new Map(settings.map(row => [key(row.name), row]));
     const honours = [];
+    let reigning;
+    const today = localDay();
+    function add(honour, playerName, completed) {
+      const owner = resolve(entries, links.get(key(playerName)) || playerName);
+      if (owner?.id === playerId) honours.push(honour);
+      const date = day(honour.date);
+      if (!completed || honour.place !== 1 || honour.world_championship !== true || !date || date > today) return;
+      if (!reigning || date > reigning.date ||
+          (date === reigning.date && honour.event_id < reigning.honour.event_id)) {
+        reigning = { honour, date, playerId: owner?.id };
+      }
+    }
     for (const [id, event] of competitions) {
       const config = settingsByName.get(id);
       const league = config?.format === 'league';
       if (!league && !event.matches.some(row => row.stage === 'final')) continue;
       const bracket = league ? null : historicalBracket(event.matches, config, links);
       const placements = league ? await historicalLeaguePlacements(event.matches, links) : bracket.placements;
-      const placement = placements.find(row => key(row.player_id) === key(playerId));
-      if (!placement) continue;
       const worldChampionship = bracket?.world_championship === true;
       const titles = [worldChampionship ? 'World Champion' : 'Winner', 'Runner-up', 'Third place'];
-      const date = league ? placement.date : day(placement.place === 3 ? bracket.third_place.date : bracket.final.date);
-      honours.push({ event_id: event.name, event_name: event.name,
-        date, place: placement.place, world_championship: worldChampionship, title: titles[placement.place - 1] });
+      for (const { place, player_id, date: leagueDate } of placements) {
+        const date = league ? leagueDate : day(place === 3 ? bracket.third_place.date : bracket.final.date);
+        add({ event_id: event.name, event_name: event.name, date, place, world_championship: worldChampionship,
+          title: titles[place - 1] }, player_id, Boolean(bracket?.final));
+      }
     }
-    return honours.sort((a, b) => b.date.localeCompare(a.date) || a.event_name.localeCompare(b.event_name));
+    for (const event of past) {
+      const completedChampionship = event.status === 'completed' && event.world_championship === true;
+      for (const honour of event.podium || []) add(honour, honour.player_name, completedChampionship);
+    }
+    return {
+      honours: honours.sort((a, b) => b.date.localeCompare(a.date) || a.event_name.localeCompare(b.event_name)),
+      // A failed managed read may hide a more recent title than the archive has.
+      current_world_championship: managed !== null && reigning?.playerId === playerId ? reigning.honour : null
+    };
   }
 
   function rankProgression(matches, players, name, today) {
@@ -588,7 +618,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     return { ...progress, points, days };
   }
 
-  async function get(action, params = {}) {
+  async function get(action, params = {}, managedEvents) {
     if (action === 'ratings' || action === 'inactive_rankings') {
       return limit(await worldRankings(action === 'inactive_rankings'), params.limit);
     }
@@ -599,11 +629,11 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     }
     if (action === 'competitions') return limit(await rows(action), params.limit);
     if (action === 'player_profile') {
-      const [entries, matches, settings, links] = await Promise.all([
-        directory(), matchRows(), optionalRows('competition_aliases'), playerLinks()
+      const [entries, matches, settings, links, managed] = await Promise.all([
+        directory(), matchRows(), optionalRows('competition_aliases'), playerLinks(), managedEvents
       ]);
       const selected = resolve(entries, params.player || params.id || params.name);
-      return selected ? { ...selected, honours: await historicalHonours(matches, settings, links, selected.id) } : null;
+      return selected ? { ...selected, ...await profileHonours(matches, settings, links, { entries, playerId: selected.id, managed }) } : null;
     }
     if (action === 'player_directory') {
       const entries = await directory();

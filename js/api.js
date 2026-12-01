@@ -72,20 +72,9 @@
     return request(url(action, params), { cache: "no-store" });
   }
 
-  function mergeManagedHonours(profile, managed) {
-    if (!profile || !managed?.managed_tournaments) return profile;
-    const normalize = name => String(name || "").trim().normalize("NFC").toLowerCase().replace(/\s+/g, " ");
-    const events = [...(managed.upcoming || []), ...(managed.in_progress || []), ...(managed.past || [])];
-    const managedNames = new Set(events.flatMap(event => [event.name, ...(event.aliases || [])]).map(normalize));
-    const historical = (profile.honours || []).filter(honour => !managedNames.has(normalize(honour.event_name)));
-    const podium = (managed.past || []).flatMap(event => event.podium || [])
-      .filter(honour => normalize(honour.player_name) === normalize(profile.name));
-    return { ...profile, honours: [...historical, ...podium].sort((a, b) => String(b.date).localeCompare(String(a.date))) };
-  }
-
   async function getLegacyReads() {
     if (!legacyReads) {
-      legacyReads = import("./legacy-read.js?v=managed-release-1")
+      legacyReads = import("./legacy-read.js?v=champion-profile-1")
         .then(() => {
           let storage;
           try { storage = window.sessionStorage; }
@@ -111,10 +100,7 @@
       const reader = await getLegacyReads();
       if (window.API.MANAGED_TOURNAMENTS === true) {
         if (action === "player_profile") {
-          const [profile, managed] = await Promise.all([
-            reader.get(action, params), read("managed_events").catch(() => null)
-          ]);
-          return mergeManagedHonours(profile, managed);
+          return reader.get(action, params, read("managed_events").catch(() => null));
         }
         if (action === "competition") {
           const reply = await read("managed_competition", params).catch(error => {

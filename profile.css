@@ -12,8 +12,25 @@
 
 .profile-overview { border-top: 4px solid var(--profile-chart); }
 .profile-overview h1 { margin-bottom: .25rem; overflow-wrap: anywhere; }
+.profile-identity { display: flex; align-items: center; gap: clamp(.6rem, 2vw, 1.25rem); min-width: 0; max-width: 100%; }
+.profile-identity > div { min-width: 0; }
 .profile-meta { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem .55rem; margin: 0; color: var(--muted); }
 .profile-meta .country-flag { margin-right: .1rem; }
+.profile-world-rank { white-space: nowrap; color: var(--text); font-weight: 700; }
+.profile-champion {
+  flex: none;
+  display: grid;
+  justify-items: center;
+  gap: .2rem;
+  width: clamp(5rem, 12vw, 6.25rem);
+  color: var(--text);
+  font-size: .75rem;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  text-underline-offset: .15em;
+}
+.profile-champion img { display: block; width: 90%; height: auto; }
 
 .profile-loading { flex-direction: column; gap: .35rem; text-align: center; }
 .profile-loading-deck { position: relative; width: 7rem; height: 4.8rem; }
