@@ -36,10 +36,23 @@ function performanceRating(opponentRatings, observedScores) {
   return Math.max(Ravg - clamp, Math.min(Ravg + clamp, perf));
 }
 
-function compareStandings(a, b) {
-  if (b.wins !== a.wins) return b.wins - a.wins;
+export function standingsBasis(players) {
+  const countByMatches = new Map();
+  let largestGroup = 0;
+  for (const player of players) {
+    const count = (countByMatches.get(player.matches) || 0) + 1;
+    countByMatches.set(player.matches, count);
+    largestGroup = Math.max(largestGroup, count);
+  }
+  if (!players.length || largestGroup * 2 > players.length) return "wins";
+  return players.some(player => player.perf !== null) ? "rating" : "wins-fallback";
+}
+
+function compareStandings(a, b, basis) {
+  const winDifference = b.wins - a.wins;
   const performanceDifference = (b.perf ?? -1e9) - (a.perf ?? -1e9);
-  if (performanceDifference) return performanceDifference;
+  const difference = basis === "rating" ? performanceDifference || winDifference : winDifference || performanceDifference;
+  if (difference) return difference;
   const gameShare = ({ gamesFor, gamesAgainst }) => gamesFor + gamesAgainst ? gamesFor / (gamesFor + gamesAgainst) : 0;
   return gameShare(b) - gameShare(a);
 }
@@ -141,15 +154,17 @@ export function computeStandings(compMatches) {
     });
   });
 
-  // compute perf rating
-  Object.values(agg).forEach(s => {
+  const standings = Object.values(agg);
+  standings.forEach(s => {
     s.perf = performanceRating(s.oppRatings, s.scores);
   });
 
-  const standings = Object.values(agg).sort(compareStandings);
+  const basis = standingsBasis(standings);
+  const compare = (a, b) => compareStandings(a, b, basis);
+  standings.sort(compare);
   for (const [index, row] of standings.entries()) {
     const previous = standings[index - 1];
-    row.place = previous && compareStandings(previous, row) === 0 ? previous.place : index + 1;
+    row.place = previous && compare(previous, row) === 0 ? previous.place : index + 1;
   }
   return standings;
 }

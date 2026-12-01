@@ -1,4 +1,4 @@
-import { computeStandings, isTrue, toNum } from "./competition-standings.js?v=league-honours-1";
+import { computeStandings, isTrue, standingsBasis, toNum } from "./competition-standings.js?v=tournament-ranking-1";
 
 const { escapeHtml } = window.Slaps;
 
@@ -72,9 +72,16 @@ function renderSummary(compName, stats) {
   `;
 }
 
-function renderStandings(standings, flagMap, league) {
+function standingsDescription(basis) {
+  if (basis === "rating") return "Ranked by Tournament Rating because half or fewer of the players played the most common number of matches.";
+  if (basis === "wins-fallback") return "Ranked by wins because there are no Tournament Ratings for these results.";
+  return "Ranked by wins. A win earns one point and a loss earns zero.";
+}
+
+function renderStandings(standings, flagMap, league, basis) {
   const el = document.getElementById("compStandings");
   el.innerHTML = `
+    <p class="muted">${escapeHtml(standingsDescription(basis))}</p>
     <div class="elo-table-wrapper">
       <table class="elo-table">
         <thead>
@@ -94,7 +101,7 @@ function renderStandings(standings, flagMap, league) {
         <tbody>
           ${standings.map((s, i) => `
             <tr>
-              <td>${league ? s.place : i + 1}</td>
+              <td>${league || basis === "rating" ? s.place : i + 1}</td>
                 <td>
                 <span data-country-flag="${escapeHtml(flagMap[s.player])}"></span>
                 <a class="player-link" href="player.html?player=${encodeURIComponent(s.player)}">${escapeHtml(s.player)}</a>
@@ -371,11 +378,18 @@ function renderHistoricalGroups(matches, flagMap) {
     }
   }
   const decided = matches.filter(match => match.player1 && match.player2 && [match.player1, match.player2].includes(match.winner));
-  const standings = computeStandings(decided).sort((a, b) => b.wins - a.wins || a.losses - b.losses || a.player.localeCompare(b.player));
-  historicalTable(standingsSection, "Group-stage standings", ["Player", "Played", "Wins", "Losses", "Rounds F/A", "Slaps F/A"],
+  const standings = computeStandings(decided);
+  const basis = standingsBasis(standings);
+  const byRating = basis === "rating";
+  if (!byRating) standings.sort((a, b) => b.wins - a.wins || a.losses - b.losses || a.player.localeCompare(b.player));
+  add(standingsSection, "p", standingsDescription(basis), "muted");
+  const columns = ["Player", "Played", "Wins", "Losses", "Rounds F/A", "Slaps F/A"];
+  if (byRating) columns.push("Tournament Rating");
+  historicalTable(standingsSection, "Group-stage standings", columns,
     standings.map(row => [
       cell => playerLink(cell, players.get(row.player) || { name: row.player }, flagMap),
-      row.matches, row.wins, row.losses, `${row.gamesFor}/${row.gamesAgainst}`, `${row.slapsFor}/${row.slapsAgainst}`
+      row.matches, row.wins, row.losses, `${row.gamesFor}/${row.gamesAgainst}`, `${row.slapsFor}/${row.slapsAgainst}`,
+      ...(byRating ? [row.perf == null ? "—" : Math.round(row.perf)] : [])
     ]));
   const results = add(parent, "details", undefined, "historical-group-results");
   add(results, "summary", `Group-stage results (${matches.length})`);
@@ -1038,7 +1052,7 @@ function renderCompetitionPage(event, compMatches, players) {
   const tableMatches = historicalLeague ? compMatches.filter(match => !match.status || match.status === "accepted") : compMatches;
   const standings = computeStandings(tableMatches);
   renderSummary(name, stats);
-  renderStandings(standings, flagMap, historicalLeague);
+  renderStandings(standings, flagMap, historicalLeague, standingsBasis(standings));
   renderAllMatches(compMatches);
   renderPlayerCards(standings, flagMap);
   materializeFlags(byId("competition-results"));
