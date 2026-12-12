@@ -188,21 +188,29 @@
       count ? `${(a / count).toFixed(2)} / ${(b / count).toFixed(2)}` : '—'];
   }
 
+  function renderRecentForm() {
+    const form = byId('recent-form');
+    form.hidden = !selectedMatches.length;
+    const formItems = document.createElement('ol');
+    for (const row of selectedMatches.slice(-5).reverse()) {
+      const win = won(row);
+      const self = side(row);
+      const item = document.createElement('li');
+      item.append(window.Slaps.formBadge({
+        outcome: win ? 'W' : 'L', opponent: rival(row).name,
+        rounds_for: rating(row[`player${self}_games`]), rounds_against: rating(row[`player${3 - self}_games`])
+      }, win ? 'profile-result win' : 'profile-result loss', when(row.date)));
+      formItems.append(item);
+    }
+    form.replaceChildren('Recent form · latest first', formItems);
+  }
+
   function renderSummary(summary) {
     const elo = rating(profile.elo);
     byId('playerSummary').innerHTML = metricList([
       [profile.rating_source === 'recorded' ? 'Last recorded Elo' : 'Current Elo', elo ?? (profile.games_played > 0 ? 'Unavailable' : 'Unrated')], ['Matches', selectedMatches.length],
       ['Wins–losses', record(summary.wins, summary.losses)], ['Win rate', percentage(summary.wins, selectedMatches.length)]
     ]);
-    const form = byId('recent-form');
-    form.hidden = !selectedMatches.length;
-    const formItems = selectedMatches.slice(-5).reverse().map(row => {
-      const win = won(row);
-      const label = `${win ? 'Win' : 'Loss'} against ${rival(row).name}, ${when(row.date)}`;
-      return `<li><span class="profile-result ${win ? 'win' : 'loss'}" aria-hidden="true" title="${escapeHtml(label)}">${win ? 'W' : 'L'}</span><span class="sr-only">${escapeHtml(label)}</span></li>`;
-    }).join('');
-    form.innerHTML = `<span>Recent form · latest first</span><ol>${formItems}</ol>`;
-
     byId('playerPerformance').innerHTML = `<div class="profile-performance">${[
       ['Rounds', totals(summary.roundsFor, summary.roundsAgainst, summary.roundMatches)],
       ['Slaps', totals(summary.slapsFor, summary.slapsAgainst, summary.slapMatches)]
@@ -548,6 +556,7 @@
   function render() {
     selectedMatches = filtered();
     renderSummary(stats(selectedMatches));
+    renderRecentForm();
     renderOpponents();
     matchTable();
     updateChart();

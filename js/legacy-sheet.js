@@ -6,7 +6,7 @@ export const readSlapsLegacySheet = (function () {
   const matchColumns = matchNames.map(name => [name, name === 'date' ? 'date' :
     name === 'elo_applied' ? 'boolean' : matchText.has(name) ? 'string' : 'number']);
   const ratingColumns = [['player_name', 'string'], ['elo', 'number'], ['games_played', 'number'], ['flag', 'string']];
-  const activityColumns = [0, 1, 2, 3, 4, 16].map(index =>
+  const activityColumns = [0, 1, 2, 3, 4, 5, 6, 16].map(index =>
     [...matchColumns[index], String.fromCharCode(65 + index)]);
   const directoryColumns = [['kind', 'string'], ['name', 'string'], ['nationality', 'string'], ['aliases', 'string']];
   const stageColumn = ['stage', 'string', 'Y'];
@@ -143,12 +143,16 @@ export const readSlapsLegacySheet = (function () {
 
   async function readActivity(read, usePlayedDate) {
     const letters = activityColumns.map(([, , letter]) => letter).join(',');
-    const rows = await selectMatches(read, 'A:Q', activityColumns, letters, usePlayedDate);
+    const identities = [identityColumns[1], identityColumns[2], identityColumns[3], identityColumns[6]];
+    const columns = [...activityColumns, ...(usePlayedDate ? [playedDateColumn] : []), ...identities];
+    const extended = await read('matches', 'A:AF', 'select ' + columns.map(([, , letter]) => letter).join(','));
+    const rows = extended.table?.cols?.at(-1)?.label === 'identity_review' ? select(extended, columns) :
+      await selectMatches(read, 'A:Q', activityColumns, letters, usePlayedDate);
     const ids = new Set();
     for (const row of rows) {
-      const names = [row.player1, row.player2].map(key);
+      const players = [row.player1_id || row.player1, row.player2_id || row.player2].map(key);
       requireValue(Number.isSafeInteger(row.match_id) && row.match_id > 0 && !ids.has(row.match_id) &&
-        names[0] && names[1] && names[0] !== names[1] && names.includes(key(row.winner)) &&
+        players[0] && players[1] && players[0] !== players[1] && players.includes(key(row.winner_id || row.winner)) &&
         typeof row.elo_applied === 'boolean');
       ids.add(row.match_id);
       row.date = legacyDay(row.date, row.played_date);

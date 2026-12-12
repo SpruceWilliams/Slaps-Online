@@ -2,7 +2,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
   const lists = new Map();
   const sheetLists = new Map();
   const cacheAge = 60000;
-  const cachePrefix = 'slaps-legacy-results-v9:' + endpoint + ':';
+  const cachePrefix = 'slaps-legacy-results-v10:' + endpoint + ':';
   const requireApiKey = cachePrefix + 'after-write';
   const publicFields = {
     matches: ('match_id date played_date status player1 player2 winner player1_games player2_games player1_slaps player2_slaps ' +
@@ -10,7 +10,8 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
       'p1_elo_before p2_elo_before p1_elo_after p2_elo_after p1_elo_delta p2_elo_delta ' +
       'player1_id player2_id winner_id duration_seconds competition_id identity_review').split(' '),
     ratings: ['player_name', 'elo', 'games_played', 'flag', 'form5'],
-    rating_activity: ['match_id', 'date', 'player1', 'player2', 'winner', 'elo_applied'],
+    rating_activity: ['match_id', 'date', 'played_date', 'player1', 'player2', 'winner', 'elo_applied', 'player1_games', 'player2_games',
+      'player1_id', 'player2_id', 'winner_id', 'identity_review'],
     player_details: ['player_name', 'nationality', 'aliases', 'elo', 'games_played', 'archived', 'player_id',
       'player_code', 'display_name', 'nickname', 'previous_ids'],
     player_links: ['player_name', 'aliases', 'archived', 'player_id', 'player_code', 'display_name', 'nickname', 'previous_ids'],
@@ -43,21 +44,38 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     return entry.promise;
   }
 
-  function officialRatings(ratings, matches) {
-    // Match the original Apps Script's last-five display. It reads the sheet's physical order.
-    const form = new Map();
-    for (let index = matches.length - 1; index >= 0; index--) {
-      const match = matches[index];
-      const [first, second, winner] = [match.player1, match.player2, match.winner].map(key);
-      if (!rated(match) || !first || !second || !winner) continue;
-      for (const player of [first, second]) {
-        const previous = form.get(player) || '';
-        if (previous.length < 5) form.set(player, previous + (player === winner ? 'W' : 'L'));
-      }
+  function rankingForm(matches, identities, links) {
+    const results = new Map();
+    for (let i = matches.length - 1; i >= 0; i--) {
+      const row = matches[i];
+      if (!rated(row)) continue;
+      const hasIds = row.player1_id && row.player2_id && row.winner_id;
+      const reference = field => key(hasIds ? row[field + '_id'] : row[field]);
+      const players = [reference('player1'), reference('player2')];
+      const winner = reference('winner');
+      if (!players[0] || !players[1] || players[0] === players[1] || !players.includes(winner)) continue;
+      const shown = presentMatch(projectedMatch(row, links), identities);
+      players.forEach((player, index) => {
+        const own = 'player' + (index + 1), other = 'player' + (2 - index);
+        // A linked profile keeps its original official rating history. Only the opponent label follows the link.
+        const ledger = key(row.player1) === key(row.player2) ? identities.byId.get(row[own + '_id'])?.player_name : row[own];
+        const owner = key(ledger);
+        if (!owner) return;
+        if (!results.has(owner)) results.set(owner, []);
+        const recent = results.get(owner);
+        if (recent.length < 5) recent.push({ outcome: player === winner ? 'W' : 'L', opponent: shown[other + '_label'] || shown[other],
+          rounds_for: number(row[own + '_games']), rounds_against: number(row[other + '_games']) });
+      });
     }
-    return ratings.filter(row => Number(row.games_played) >= 5)
-      .map(row => ({ ...row, flag: text(row.flag), form5: (form.get(key(row.player_name)) || '').padEnd(5, '-') }))
-      .sort((a, b) => Number(b.elo) - Number(a.elo));
+    return results;
+  }
+
+  function withRankingForm(player, results) {
+    const recent = results.get(key(player.player_name)) || [];
+    const outcomes = recent.map(item => item.outcome).join('');
+    const form5 = player.form5 ?? outcomes.padEnd(5, '-');
+    const saved = (String(form5).toUpperCase().match(/[WL]/g) || []).join('');
+    return { ...player, form5, form_results: saved === outcomes ? recent : [] };
   }
 
   async function loadRows(action) {
@@ -66,7 +84,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
         try { return await sheetRows(action); }
         catch { /* Use the authoritative match ledger if the projection fails. */ }
       }
-      return matchRows();
+      return rows('matches');
     }
     if (action === 'player_links') {
       if (readSheet && !bypassSheet) {
@@ -84,8 +102,8 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
           return (await sheetRows('matches')).slice().sort((a, b) => Number(a.match_id) - Number(b.match_id));
         }
         if (action === 'ratings') {
-          const [ratings, matches] = await Promise.all([sheetRows('rating_rows'), rows('rating_activity')]);
-          return officialRatings(ratings, matches);
+          return (await sheetRows('rating_rows')).filter(row => Number(row.games_played) >= 5)
+            .sort((a, b) => Number(b.elo) - Number(a.elo));
         }
         if (action === 'players') {
           const ratings = await sheetRows('rating_rows');
@@ -306,11 +324,12 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     return normalizedMatches;
   }
 
-  function activityDates(matches) {
+  function activityDates(matches, identities) {
     const dates = new Map();
     for (const row of matches) {
-      const played = day(row.date);
-      for (const name of [row.player1, row.player2].map(key)) {
+      const played = day(row.played_date) || day(row.date);
+      for (const field of ['player1', 'player2']) {
+        const name = key(identities.byId.get(row[field + '_id'])?.player_name || row[field]);
         if (name && played > (dates.get(name) || '')) dates.set(name, played);
       }
     }
@@ -329,10 +348,13 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
   }
 
   async function leaderboardState() {
-    const [ratings, activity, links, directory] = await Promise.all([
-      latestRatings(), rows('rating_activity'), playerLinks(), optionalRows('player_links')
+    const [savedRatings, activity, links, directory, identities] = await Promise.all([
+      latestRatings(), rows('rating_activity'), playerLinks(), optionalRows('player_links'), identityProfiles()
     ]);
-    const dates = activityDates(activity);
+    // Match the official last-five display, which reads the physical ledger in reverse.
+    const results = rankingForm(activity, identities, links);
+    const ratings = savedRatings.map(player => withRankingForm(player, results));
+    const dates = activityDates(activity, identities);
     const archived = new Set(directory.filter(row => row.archived === true).map(row => key(row.player_name)));
     const eligible = ratings.filter(row => {
       const name = key(row.player_name);
@@ -664,8 +686,13 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
       return limit(ranked.map(player => presentPlayer(player, identities)), params.limit);
     }
     if (action === 'rookie_rankings') {
-      const [ranked, identities] = await Promise.all([rookieRankings(), identityProfiles()]);
-      return limit(ranked.map(player => presentPlayer(player, identities)), params.limit);
+      const [ranked, identities, links, activity] = await Promise.all([
+        rookieRankings(), identityProfiles(), playerLinks(), rows('rating_activity')
+      ]);
+      // Rookie form uses the latest match IDs, including when older rows were entered out of order.
+      const ordered = activity.slice().sort((a, b) => Number(a.match_id) - Number(b.match_id));
+      const results = rankingForm(ordered, identities, links);
+      return limit(ranked, params.limit).map(player => presentPlayer(withRankingForm(player, results), identities));
     }
     if (action === 'players') {
       const [registered, links] = await Promise.all([rows(action), playerLinks()]);
