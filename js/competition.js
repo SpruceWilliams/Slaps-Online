@@ -692,11 +692,6 @@ function fixtureAction(parent, event, fixture, placement) {
   action.setAttribute("aria-expanded", "false");
   action.setAttribute("aria-label", "Record result for " + fixture.player1 + " vs " + fixture.player2);
   attachInlineEditor(event, fixture, action, placement);
-  if (!saved) {
-    const logger = add(parent, "a", "Log Match", "button button-secondary fixture-logger-link");
-    logger.href = "log-match.html?" + new URLSearchParams({ competition: event.id, fixture: fixture.id });
-    logger.setAttribute("aria-label", "Log match for " + fixture.player1 + " vs " + fixture.player2);
-  }
 }
 
 function renderScorecardReceipt(parent, result) {

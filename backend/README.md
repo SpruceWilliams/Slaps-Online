@@ -38,7 +38,7 @@ The new submission path stores a hashed draft ID and its receipt in `slaps_submi
 
 ## Match logger release
 
-The logger lives at `/Slaps-Online/log-match.html` in this Pages project. Links on the homepage and ready fixtures keep the existing entry form and scorecard available. The logger submits through `slapsLegacySubmit`, with the original match, ratings, directory, and tournament tabs updated in the same Sheets batch as the receipt. The deployed eligible-result rule applies Elo after a successful save. The receipt UI also supports a backend response of `pending` or `awaiting_referee_verification`.
+The mat QR opens `/Slaps-Online/log-match.html`, an unlisted page in this Pages project. The homepage uses the existing entry form and ready fixtures use the existing inline scorecard. The logger submits through `slapsLegacySubmit`, with the original match, ratings, directory, and tournament tabs updated in the same Sheets batch as the receipt. The deployed eligible-result rule applies Elo after a successful save. The receipt UI also supports a backend response of `pending` or `awaiting_referee_verification`.
 
 ### Rehearse the upgrade
 
@@ -62,15 +62,15 @@ The legacy `/exec` handler for clients that omit `slaps_result_api` must keep it
 ### Verify and publish
 
 1. In the copy, save a live friendly and check that duration, the explicit winner, match activity, and the predictor update without official Elo. Save a backdated rated one-off result and compare the affected snapshots and ratings in played-date order. The verified-history planner reports an error if it cannot reconcile the existing rating chain.
-2. Record a ready fixture using the logger link, verify the single main-ledger row, and check the applicable standings, progression, and Elo. Edit the score in Admin and check that the same fixture reflects the correction. Check that two matching display names resolve to separate profile links and appear separately in the predictor and head-to-head history.
+2. Open the logger directly with `?competition=<event-id>&fixture=<fixture-id>` for a ready fixture. Verify the single main-ledger row and check the applicable standings, progression, and Elo. Edit the score in Admin and check that the same fixture reflects the correction. Check that two matching display names resolve to separate profile links and appear separately in the predictor and head-to-head history.
 3. Simulate a lost response after a write and retry the unchanged draft ID. Check that the same receipt returns and that the match, profiles, Elo, and fixture are written once. Then intentionally start another match and confirm a new ID. Submit from the original `gameform.html` as well. Check the logo, favicon, navigation and result links under `/Slaps-Online/` in both themes.
 4. Record the production deployment version and Pages commit, and back up the full workbook. Install the updated Apps Script code and backfill production using the same editor steps. Verify the existing production `/exec` deployment and update that deployment to the approved version before merging or publishing the Pages change. Repeat the migration preview after the switch to catch any old-format rows written during cutover. Verify the permanent route with a phone and coordinate a clean real result or another owner-approved production write for the final check.
-5. After production verification, generate a QR for `https://sprucewilliams.github.io/Slaps-Online/log-match.html`. Supply print-ready vector artwork with a four-module quiet zone. Scan an actual-size proof with a phone from the normal viewing distance and verify the full flow opens at that URL before approving mat production.
+5. Confirm that the logger opens directly and that the homepage, tournament scorecards, and site navigation have no logger links. Verify the page's `noindex` directive. The site owner handles the mat QR using the verified route.
 
 ### Roll back after launch
 
 1. Set `SLAPS_MATCH_LOGGER_PAUSED=true` in the current Apps Script project. The same backend still checks existing receipts before rejecting a new logger write. Save a fresh backup of the live workbook and record the Pages commit and deployment version at the time of the pause.
-2. Reconcile any unconfirmed drafts against the live receipt tab and matches. Keep all newly accepted matches and their player IDs, profile rows, fixture links, scores, and ratings. Keep the identity-aware backend and public readers serving these rows. Restore the previous UI through a Pages change that keeps those readers and, if needed, hides only the logger entry links. Keep the endpoint and workbook IDs unchanged.
+2. Reconcile any unconfirmed drafts against the live receipt tab and matches. Keep all newly accepted matches and their player IDs, profile rows, fixture links, scores, and ratings. Keep the identity-aware backend and public readers serving these rows. If the logger UI needs to come down, retain the route with a temporary-unavailable message once unconfirmed drafts are reconciled. Keep the endpoint and workbook IDs unchanged.
 3. If a script change also needs reverting, release a compatibility version with the current directory reader, ID-aware writer, and receipt lookup retained. Test it on a fresh copy of the current workbook before switching deployment. If re-enabling the logger, verify the paused drafts and set `SLAPS_MATCH_LOGGER_PAUSED=false`.
 
 ### Automated rehearsal
