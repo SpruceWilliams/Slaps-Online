@@ -46,7 +46,7 @@ function renderRatings(containerId, ratings, label) {
     const link = document.createElement("a");
     link.className = "player-link";
     link.href = `player.html?player=${encodeURIComponent(rating.player_id || rating.id || rating.player_name)}`;
-    link.textContent = rating.player_name;
+    link.textContent = rating.label || rating.player_name;
     const country = window.Slaps.flag(rating.nationality || rating.flag);
     if (country) cell.append(country);
     details.append(link);

@@ -2,16 +2,18 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
   const lists = new Map();
   const sheetLists = new Map();
   const cacheAge = 60000;
-  const cachePrefix = 'slaps-legacy-results-v8:' + endpoint + ':';
+  const cachePrefix = 'slaps-legacy-results-v9:' + endpoint + ':';
   const requireApiKey = cachePrefix + 'after-write';
   const publicFields = {
     matches: ('match_id date played_date status player1 player2 winner player1_games player2_games player1_slaps player2_slaps ' +
       'player1_yellow player1_red player2_yellow player2_red referee match_type competition_name stage elo_applied ' +
-      'p1_elo_before p2_elo_before p1_elo_after p2_elo_after p1_elo_delta p2_elo_delta').split(' '),
+      'p1_elo_before p2_elo_before p1_elo_after p2_elo_after p1_elo_delta p2_elo_delta ' +
+      'player1_id player2_id winner_id duration_seconds competition_id identity_review').split(' '),
     ratings: ['player_name', 'elo', 'games_played', 'flag', 'form5'],
     rating_activity: ['match_id', 'date', 'player1', 'player2', 'winner', 'elo_applied'],
-    player_details: ['player_name', 'nationality', 'aliases', 'elo', 'games_played', 'archived'],
-    player_links: ['player_name', 'aliases', 'archived'],
+    player_details: ['player_name', 'nationality', 'aliases', 'elo', 'games_played', 'archived', 'player_id',
+      'player_code', 'display_name', 'nickname', 'previous_ids'],
+    player_links: ['player_name', 'aliases', 'archived', 'player_id', 'player_code', 'display_name', 'nickname', 'previous_ids'],
     competition_aliases: ['name', 'aliases', 'format', 'world_championship']
   };
   let matchSource;
@@ -46,7 +48,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     const form = new Map();
     for (let index = matches.length - 1; index >= 0; index--) {
       const match = matches[index];
-      const [first, second, winner] = [match.player1, match.player2, match.winner].map(text);
+      const [first, second, winner] = [match.player1, match.player2, match.winner].map(key);
       if (!rated(match) || !first || !second || !winner) continue;
       for (const player of [first, second]) {
         const previous = form.get(player) || '';
@@ -54,7 +56,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
       }
     }
     return ratings.filter(row => Number(row.games_played) >= 5)
-      .map(row => ({ ...row, flag: text(row.flag) || 'GB', form5: (form.get(row.player_name) || '').padEnd(5, '-') }))
+      .map(row => ({ ...row, flag: text(row.flag), form5: (form.get(key(row.player_name)) || '').padEnd(5, '-') }))
       .sort((a, b) => Number(b.elo) - Number(a.elo));
   }
 
@@ -71,7 +73,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
         try {
           const directory = await sheetRows('directory_rows');
           return directory.filter(row => row.kind === 'player')
-            .map(({ name, aliases, archived }) => ({ player_name: name, aliases, archived }));
+            .map(({ name, ...row }) => ({ ...row, player_name: name }));
         } catch { /* Use the authoritative player directory if the direct projection fails. */ }
       }
       return optionalRows('player_details');
@@ -102,8 +104,8 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
           for (const entry of entries) {
             if (entry.kind === 'player') {
               const saved = players.get(key(entry.name));
-              players.set(key(entry.name), { ...saved, player_name: saved?.player_name || entry.name,
-                nationality: country(entry.nationality), aliases: entry.aliases, archived: entry.archived });
+              players.set(key(entry.name), { ...saved, ...entry, player_name: saved?.player_name || entry.name,
+                nationality: country(entry.nationality) });
             }
           }
           return [...players.values()].sort((a, b) => a.player_name.localeCompare(b.player_name));
@@ -183,6 +185,51 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     return rows(action).catch(() => []);
   }
 
+  async function identityProfiles() {
+    const entries = (await optionalRows('player_links')).filter(player => text(player.player_id));
+    const byLedger = new Map(entries.map(player => [key(player.player_name), player]));
+    const byId = new Map(entries.map(player => [player.player_id, player]));
+    const display = new Map();
+    for (const player of entries) {
+      const name = key(player.display_name);
+      display.set(name, display.has(name) ? null : player);
+      for (const previous of aliasesOf(player.previous_ids)) if (!byId.has(previous)) byId.set(previous, player);
+    }
+    return { byLedger, byId, display };
+  }
+
+  function playerReference(reference, identities, links) {
+    const ledger = identities.byId.get(reference)?.player_name || identities.byLedger.get(key(reference))?.player_name ||
+      identities.display.get(key(reference))?.player_name || reference;
+    return links.get(key(ledger)) || ledger;
+  }
+
+  function presentPlayer(player, identities) {
+    if (!player) return player;
+    const ledger = player.player_name || player.name;
+    const identity = identities.byLedger.get(key(ledger));
+    if (!identity) return player;
+    const name = identity.display_name || ledger;
+    const label = identities.display.get(key(name)) === null ? `${name} · ${identity.player_code}` : name;
+    return { ...player, ...(player.id ? { id: identity.player_id, name } : {}),
+      ...(player.player_name ? { player_id: identity.player_id, player_name: name } : {}),
+      label, ledger_name: ledger, player_code: identity.player_code, nickname: identity.nickname };
+  }
+
+  function presentMatch(row, identities) {
+    const result = { ...row };
+    for (const field of ['player1', 'player2', 'winner']) {
+      const id = row[field + '_id'];
+      const identity = identities.byId.get(id) || (!row.identity_review ? identities.byLedger.get(key(row[field])) : null);
+      if (!identity) continue;
+      result[field + '_id'] = identity.player_id;
+      result[field] = identity.display_name || row[field];
+      result[field + '_label'] = identities.display.get(key(result[field])) === null ?
+        `${result[field]} · ${identity.player_code}` : result[field];
+    }
+    return result;
+  }
+
   async function playerLinks() {
     const links = new Map();
     for (const row of await optionalRows('player_links')) {
@@ -242,12 +289,18 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
   }
 
   async function matchRows() {
-    const source = await rows('matches');
+    const [source, identities] = await Promise.all([rows('matches'), identityProfiles()]);
     if (matchSource !== source) {
-      normalizedMatches = source.map(row => ({ ...row, date: day(row.played_date) || day(row.date) || row.date,
-        player1: text(row.player1), player2: text(row.player2), winner: text(row.winner),
-        player1_id: text(row.player1), player2_id: text(row.player2), winner_id: text(row.winner),
-        event_id: competitionName(row.competition_name), elo_applied: rated(row) }));
+      normalizedMatches = source.map(row => {
+        const savedName = field => identities.byId.get(row[field + '_id'])?.player_name ||
+          (!row.identity_review && identities.byLedger.get(key(row[field]))?.player_name) || text(row[field]);
+        return { ...row, date: day(row.played_date) || day(row.date) || row.date,
+          player1: savedName('player1'), player2: savedName('player2'), winner: savedName('winner'),
+          player1_id: text(row.player1_id) || (row.identity_review ? '' : text(row.player1)),
+          player2_id: text(row.player2_id) || (row.identity_review ? '' : text(row.player2)),
+          winner_id: text(row.winner_id) || (row.identity_review ? '' : text(row.winner)),
+          event_id: text(row.competition_id) || competitionName(row.competition_name), elo_applied: rated(row) };
+      });
       matchSource = source;
     }
     return normalizedMatches;
@@ -439,13 +492,13 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
       if (!result || result.date > today) return [];
       if (result.date > finished) finished = result.date;
     }
-    const { computeStandings } = await import('./competition-standings.js?v=tournament-ranking-1');
+    const { computeStandings } = await import('./competition-standings.js?v=match-logger-1');
     const leaders = computeStandings(results).filter(row => row.place <= 2);
     return leaders.filter(row => leaders.filter(other => other.place === row.place).length === 1)
-      .map(row => ({ place: row.place, player_id: row.player, name: row.player, date: finished }));
+      .map(row => ({ place: row.place, player_id: row.player_id, name: row.player, date: finished }));
   }
 
-  async function profileHonours(matches, settings, links, { entries, playerId, managed }) {
+  async function profileHonours(matches, settings, links, { entries, playerId, managed, identities }) {
     const { upcoming = [], in_progress = [], past = [] } = managed?.managed_tournaments ? managed : {};
     const managedNames = new Set([...upcoming, ...in_progress, ...past].flatMap(event =>
       [event.name, ...aliasesOf(event.aliases)]).map(key));
@@ -460,7 +513,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     const settingsByName = new Map(settings.map(row => [key(row.name), row]));
     const honours = [];
     function add(honour, playerName) {
-      const owner = resolve(entries, links.get(key(playerName)) || playerName);
+      const owner = resolve(entries, playerReference(playerName, identities, links));
       if (owner?.id === playerId) honours.push(honour);
     }
     for (const [id, event] of competitions) {
@@ -478,7 +531,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
       }
     }
     for (const event of past) {
-      for (const honour of event.podium || []) add(honour, honour.player_name);
+      for (const honour of event.podium || []) add(honour, honour.player_id || honour.player_name);
     }
     return honours.sort((a, b) => b.date.localeCompare(a.date) || a.event_name.localeCompare(b.event_name));
   }
@@ -607,28 +660,32 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
 
   async function get(action, params = {}, managedEvents) {
     if (action === 'ratings' || action === 'inactive_rankings') {
-      return limit(await worldRankings(action === 'inactive_rankings'), params.limit);
+      const [ranked, identities] = await Promise.all([worldRankings(action === 'inactive_rankings'), identityProfiles()]);
+      return limit(ranked.map(player => presentPlayer(player, identities)), params.limit);
     }
-    if (action === 'rookie_rankings') return limit(await rookieRankings(), params.limit);
+    if (action === 'rookie_rankings') {
+      const [ranked, identities] = await Promise.all([rookieRankings(), identityProfiles()]);
+      return limit(ranked.map(player => presentPlayer(player, identities)), params.limit);
+    }
     if (action === 'players') {
       const [registered, links] = await Promise.all([rows(action), playerLinks()]);
       return limit([...new Set(registered.map(name => links.get(key(name)) || name))], params.limit);
     }
     if (action === 'competitions') return limit(await rows(action), params.limit);
     if (action === 'player_profile') {
-      const [entries, matches, settings, links, managed] = await Promise.all([
-        directory(), matchRows(), optionalRows('competition_aliases'), playerLinks(), managedEvents
+      const [entries, matches, settings, links, managed, identities] = await Promise.all([
+        directory(), matchRows(), optionalRows('competition_aliases'), playerLinks(), managedEvents, identityProfiles()
       ]);
-      const selected = resolve(entries, params.player || params.id || params.name);
+      const selected = resolve(entries, playerReference(params.player || params.id || params.name, identities, links));
       if (!selected) return null;
-      const honours = await profileHonours(matches, settings, links, { entries, playerId: selected.id, managed });
-      return { ...selected, honours };
+      const honours = await profileHonours(matches, settings, links, { entries, playerId: selected.id, managed, identities });
+      return { ...presentPlayer(selected, identities), honours };
     }
     if (action === 'player_directory') {
-      const entries = await directory();
+      const [entries, identities, links] = await Promise.all([directory(), identityProfiles(), playerLinks()]);
       const reference = params.player || params.id || params.name;
-      const selected = reference ? resolve(entries, reference) : null;
-      return reference ? (selected ? [selected] : []) : entries;
+      const selected = reference ? resolve(entries, playerReference(reference, identities, links)) : null;
+      return (reference ? (selected ? [selected] : []) : entries).map(player => presentPlayer(player, identities));
     }
     if (action === 'competition') {
       const [matches, settings, links] = await Promise.all([
@@ -649,17 +706,21 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     if (action === 'events' || action === 'competition_options') {
       const events = archive(await matchRows());
       if (action === 'events') return { upcoming: [], in_progress: [], past: events };
-      return events.map(event => ({ id: event.id, name: event.name,
-        date: event.maxDate, managed: false, accepts_results: true, aliases: [], alias_ids: [] }));
+      const settings = new Map((await optionalRows('competition_aliases')).map(row => [key(row.name), row]));
+      return events.map(event => {
+        const aliases = aliasesOf(settings.get(key(event.name))?.aliases);
+        return { id: event.id, name: event.name, date: event.maxDate, managed: false, accepts_results: true,
+          aliases, alias_ids: aliases };
+      });
     }
     if (action === 'matches' || action === 'recent_matches' || action === 'player_history') {
-      const [raw, links] = await Promise.all([matchRows(), playerLinks()]);
+      const [raw, links, identities] = await Promise.all([matchRows(), playerLinks(), identityProfiles()]);
       const allRecords = raw.map(row => projectedMatch(row, links));
       let records = allRecords;
       if (params.player || (action === 'player_history' && params.id)) {
         const names = [...new Set(records.flatMap(row => [row.player1, row.player2]).filter(Boolean))].map(id => ({ id }));
         const requested = params.player || params.id;
-        const selected = await resolveRenamed(names, links.get(key(requested)) || requested, 'player_details', 'player_name');
+        const selected = await resolveRenamed(names, playerReference(requested, identities, links), 'player_details', 'player_name');
         if (action === 'player_history') return playerHistory(records, selected?.id, await directory(false));
         records = selected ? records.filter(row => row.player1 === selected.id || row.player2 === selected.id) : [];
       }
@@ -670,7 +731,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
         records = records.filter(row => key(competitionName(row.competition_name)) === target);
       }
       if (action === 'recent_matches') records = records.slice().sort((a, b) => Number(b.match_id) - Number(a.match_id));
-      return limit(records, params.limit, action === 'recent_matches' ? 10 : records.length);
+      return limit(records, params.limit, action === 'recent_matches' ? 10 : records.length).map(row => presentMatch(row, identities));
     }
     throw new Error('This action needs the updated Slaps backend.');
   }

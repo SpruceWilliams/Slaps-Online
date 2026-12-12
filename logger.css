@@ -1,0 +1,68 @@
+.match-logger { max-width: 850px; }
+.logger-step { min-width: 0; }
+.logger-step[data-logger-step="landing"] { padding: clamp(1rem, 6vw, 3rem); }
+.logger-step[data-logger-step="landing"] h1 { margin-bottom: 1.2rem; }
+.logger-step[data-logger-step="setup"] > :is(fieldset, .form-actions) { margin-top: 1.15rem; }
+.logger-step h1:focus { outline: none; }
+.logger-score-header, .logger-score-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+}
+.logger-score-header h1 { margin: 0; }
+[data-match-clock] { font-weight: 800; font-variant-numeric: tabular-nums; }
+.logger-score-header time { font-size: clamp(1.25rem, 5vw, 2.15rem); }
+.logger-scoreboard {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-block: 1rem;
+  border: 1px solid #688575;
+  border-radius: var(--radius);
+  background: var(--forest);
+  color: #fff4df;
+  text-align: center;
+}
+.logger-player { min-width: 0; padding: clamp(.3rem, 1.7vw, 1.15rem); }
+.logger-player + .logger-player { border-inline-start: 1px solid #688575; }
+.logger-player h3 {
+  display: grid;
+  min-block-size: 3.4em;
+  place-items: center;
+  padding-inline: .12rem;
+  color: #ffc0ae;
+  font-size: clamp(.95rem, 3.6vw, 1.6rem);
+  overflow-wrap: anywhere;
+}
+.logger-counter { padding-block: .65rem; border-top: 1px solid #688575; }
+.logger-counter h4 { color: #ffc0ae; margin-bottom: .35rem; }
+.logger-counter-controls { display: grid; grid-template-columns: 1fr minmax(0, 1.2fr) 1fr; place-items: center; }
+.logger-counter-controls output {
+  font-size: clamp(1.2rem, 7vw, 3.5rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+}
+.logger-counter-controls button {
+  min-inline-size: 44px;
+  min-block-size: 52px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  font-size: clamp(1.5rem, 6vw, 2.65rem);
+  line-height: 1;
+  touch-action: manipulation;
+}
+.logger-counter-controls button:disabled { opacity: .54; }
+.logger-counter-controls button:hover:not(:disabled) { background: var(--lime); color: var(--forest-dark); }
+.logger-counter-controls button:focus-visible { outline-color: var(--lime); }
+.logger-score-footer p { margin: 0; }
+.logger-step[data-logger-step="review"] > .form-field { margin-top: 1rem; }
+.logger-step .score-column p:last-child { margin: 0; }
+
+@media (max-width: 370px) {
+  .match-logger { width: calc(100% - 16px); }
+  .match-logger .match-form { padding-inline: .55rem; }
+}

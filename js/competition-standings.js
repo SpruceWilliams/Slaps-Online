@@ -59,12 +59,14 @@ function compareStandings(a, b, basis) {
 
 export function computeStandings(compMatches) {
   // per player aggregates
-  const agg = Object.create(null); // name -> stats
+  const agg = Object.create(null);
 
-  function ensure(p) {
-    if (!agg[p]) {
-      agg[p] = {
-        player: p,
+  function ensure(id, label) {
+    const key = nameKey(id);
+    if (!agg[key]) {
+      agg[key] = {
+        player: label,
+        player_id: id,
         matches: 0,
         wins: 0,
         losses: 0,
@@ -80,19 +82,19 @@ export function computeStandings(compMatches) {
         results: [] // for the “chess-results style” card
       };
     }
-    return agg[p];
+    return agg[key];
   }
 
   compMatches.forEach((m, idx) => {
-    const p1 = m.player1;
-    const p2 = m.player2;
+    const p1 = m.player1_label || m.player1;
+    const p2 = m.player2_label || m.player2;
     const winner = nameKey(m.winner_id || m.winner);
 
-    const s1 = ensure(p1);
-    const s2 = ensure(p2);
+    const s1 = ensure(m.player1_id || m.player1, p1);
+    const s2 = ensure(m.player2_id || m.player2, p2);
 
-    const p1win = winner === nameKey(m.player1_id || p1);
-    const p2win = winner === nameKey(m.player2_id || p2);
+    const p1win = winner === nameKey(s1.player_id);
+    const p2win = winner === nameKey(s2.player_id);
 
     // If you ever have draws, set score = 0.5 accordingly
     const p1Score = p1win ? 1 : 0;

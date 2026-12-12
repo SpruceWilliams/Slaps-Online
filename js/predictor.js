@@ -26,7 +26,7 @@ function dateLabel(day) {
 
 function setPlayerOptions(players) {
   const options = players.filter(player => !player.archived).map(player =>
-    [player.id, player.name + (player.inactive ? " (inactive)" : "")]);
+    [player.id, (player.label || player.name) + (player.inactive ? " (inactive)" : "")]);
   for (const select of selects) {
     const chosen = select.value;
     if (select.options.length === options.length + 1 && options.every(([id, label], index) =>
@@ -142,7 +142,7 @@ async function refresh() {
       const api = window.Slaps;
       if (force) await api.invalidateReads({ announce: false });
       const [{ createSlapsPredictor }, matches, players] = await Promise.all([
-        import("./predictor-model.js?v=predictor-1"),
+        import("./predictor-model.js?v=match-logger-1"),
         api.get("matches"),
         api.get("player_directory")
       ]);

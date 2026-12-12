@@ -48,6 +48,7 @@
     field(form, "match_rules", "Scoring instructions", event?.match_rules, { multiline: 4 });
     field(form, "registration_open", "Accept applications", event?.registration_open ?? true, { type: "checkbox" });
     field(form, "elo_eligible", "Results count toward Elo", event?.elo_eligible ?? true, { type: "checkbox" });
+    field(form, "referee_required", "Require a referee for unrated results", event?.referee_required && !event.elo_eligible, { type: "checkbox" });
     field(form, "third_place", "Hold a third-place playoff", event?.third_place ?? true, { type: "checkbox" });
     field(form, "world_championship", "Official World Championship", event?.world_championship, { type: "checkbox" });
     if (event) field(form, "cancelled", "Cancel the tournament", event.cancelled, { type: "checkbox" });
@@ -78,7 +79,8 @@
       change("tournament_save", {
         name: value("name"), date: value("date"), location: value("location"), format: value("format"),
         match_rules: value("match_rules"), roster: list(/\r?\n/)("roster"), registration_open: checked("registration_open"),
-        elo_eligible: checked("elo_eligible"), third_place: checked("third_place"), world_championship: checked("world_championship"),
+        elo_eligible: checked("elo_eligible"), referee_required: checked("referee_required"),
+        third_place: checked("third_place"), world_championship: checked("world_championship"),
         cancelled: checked("cancelled"), group_count: Number(value("group_count")), qualify_per_group: Number(value("qualify_per_group")),
         meetings_per_pair: Number(value("meetings_per_pair")), win_points: Number(value("win_points")), loss_points: Number(value("loss_points")),
         tiebreak: list(",")("tiebreak"), seed_pairs: list(",")("seed_pairs").map(pair => pair.split(/[-–]/).map(Number))

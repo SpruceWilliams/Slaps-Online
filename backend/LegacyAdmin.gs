@@ -52,7 +52,7 @@ function slapsLegacyAdminPost(e, openWorkbook) {
       const matches = slapsLegacyAdminTable_(workbook, 'matches', 'match_id');
       const ratings = slapsLegacyAdminTable_(workbook, 'ratings', 'player_name');
       const timezone = workbook.getSpreadsheetTimeZone();
-      const matchRows = matches.rows.map(row => ({ ...row, date: slapsLegacyAdminDate_(row.date, timezone) }));
+      const matchRows = matches.rows.map(row => ({ ...row, date: row.played_date || slapsLegacyAdminDate_(row.date, timezone) }));
       if (request.action === 'admin_state') {
         const visible = ['match_id', 'match_type', 'elo_applied', ...SLAPS_LEGACY_ADMIN_FIELDS];
         const lists = slapsLegacyAdminLists_(matchRows, ratings.rows, slapsLegacyCatalogue_(workbook));
@@ -103,10 +103,23 @@ function slapsLegacyAdminPost(e, openWorkbook) {
         slapsLegacyAdminFail_('This result could not be found.', 'not_found');
       }
       const patch = request.remove === true ? null : slapsLegacyAdminPatch_(request.changes, original);
+      if (patch?.date) patch.played_date = patch.date;
+      const catalogue = slapsLegacyCatalogue_(workbook);
+      if (patch && slapsMatchIdentitiesEnabled_(workbook) && ['player1', 'player2', 'winner'].some(field => field in patch)) {
+        const changed = { ...original, ...patch };
+        for (const field of ['player1', 'player2', 'winner']) if (field in patch) changed[field + '_id'] = '';
+        const identities = slapsIdentityMatchFields_(changed, slapsIdentityIndex_(catalogue));
+        if (identities.identity_review) slapsLegacyAdminFail_('Use existing player profiles to correct the result.', 'invalid_request');
+        Object.assign(patch, identities);
+      }
+      if (patch?.competition_name !== undefined && original.competition_id && !original.competition_id.startsWith('event-')) {
+        patch.competition_id = patch.competition_name;
+      }
       if (typeof slapsManagedTournamentCorrection_ === 'function') {
         slapsManagedTournamentCorrection_(workbook, matchRows, matchId, patch ? { ...original, ...patch } : null);
       }
-      const plan = slapsPlanLegacyEloChange({ matches: matchRows, ratings: ratings.rows, matchId, replacement: patch,
+      const plan = slapsPlanIdentityElo_({ matches: matchRows, ratings: ratings.rows, matchId,
+        replacement: patch ? { ...original, ...patch } : null,
         playedOrder: true });
       const confirmation = slapsLegacyAdminDigest(JSON.stringify([request.token, matchId, patch, matches.rows, ratings.rows]));
       const preview = { confirmation, ratingsChanged: plan.ratings.length, ratingChanges: plan.ratings,
@@ -114,7 +127,7 @@ function slapsLegacyAdminPost(e, openWorkbook) {
         message: plan.changesElo ? 'This correction was verified against the saved Elo history.' : 'This change keeps the saved Elo.' };
       if (request.action === 'admin_preview') return preview;
       slapsLegacyAdminConfirm_(request.confirmation, confirmation);
-      slapsLegacyAdminSaveResult_(workbook, matches, ratings, matchId, patch, plan);
+      slapsLegacyAdminSaveResult_(workbook, matches, ratings, matchId, patch, plan, catalogue);
       return { match_id: matchId };
     });
     return slapsLegacyAdminJson_({ ok: true, ...result });
@@ -182,8 +195,8 @@ function slapsLegacyAdminPatch_(changes, original) {
       }
       patch[name] = value;
     } else if (SLAPS_LEGACY_ADMIN_STATS.includes(name)) {
-      if (value !== '' && (!Number.isSafeInteger(value) || value < 0 || value > 9999)) {
-        slapsLegacyAdminFail_('Enter whole numbers from 0 to 9999 for match statistics.', 'invalid_request');
+      if (value !== '' && (!Number.isSafeInteger(value) || value < 0 || value > 10000)) {
+        slapsLegacyAdminFail_('Enter whole numbers from 0 to 10000 for match statistics.', 'invalid_request');
       }
       patch[name] = value;
     } else {
@@ -214,19 +227,18 @@ function slapsLegacyAdminCell_(value) {
   return { userEnteredValue: { stringValue: String(value) } };
 }
 
-function slapsLegacyAdminSaveResult_(workbook, matches, ratings, matchId, patch, plan) {
+function slapsLegacyAdminSaveResult_(workbook, matches, ratings, matchId, patch, plan, catalogue) {
   const matchUpdates = [...plan.matchUpdates];
   if (patch) {
     const original = matches.locations.get(matchId).row;
     const updated = Object.fromEntries(Object.keys(patch).map(name => [name, plan.match[name]]));
-    if (updated.date) updated.played_date = updated.date;
     for (const [name, value] of Object.entries(plan.match)) {
       if (/^p[12]_elo_/.test(name) && value !== original[name]) updated[name] = value;
     }
     matchUpdates.unshift({ match_id: matchId, changes: updated });
   }
   slapsLegacyAdminCommit_(workbook, matches, ratings, { operation: patch ? 'edit' : 'delete', matchUpdates,
-    ratingUpdates: plan.ratings, removedMatchIds: patch ? [] : [matchId] });
+    ratingUpdates: plan.ratings, removedMatchIds: patch ? [] : [matchId] }, catalogue);
 }
 
 function slapsLegacyAdminCommit_(workbook, matches, ratings, plan, catalogue) {
@@ -252,7 +264,8 @@ function slapsLegacyAdminCommit_(workbook, matches, ratings, plan, catalogue) {
     if (archiveId !== null) snapshotRows.push([recordId, recordedAt, plan.operation, record, String(id), JSON.stringify(values)]);
   };
   const matchSnapshot = row => Object.fromEntries(Object.entries(row).filter(([name]) =>
-    ['match_id', 'match_type', 'elo_applied', 'played_date', ...SLAPS_LEGACY_ADMIN_FIELDS].includes(name) || /^p[12]_elo_/.test(name)));
+    ['match_id', 'match_type', 'elo_applied', 'played_date', ...SLAPS_LEGACY_ADMIN_FIELDS,
+      ...SLAPS_MATCH_IDENTITY_COLUMNS].includes(name) || /^p[12]_elo_/.test(name)));
   const writeCell = (sheetId, rowIndex, columnIndex, value, fields = 'userEnteredValue') => {
     requests.push({ updateCells: { start: { sheetId, rowIndex, columnIndex }, rows: [{ values: [value] }], fields } });
   };
@@ -268,7 +281,8 @@ function slapsLegacyAdminCommit_(workbook, matches, ratings, plan, catalogue) {
   let matchWidth = matches.sheet.getMaxColumns();
   function matchColumn(name) {
     if (!matches.columns.has(name)) {
-      const index = { stage: 24, played_date: 25 }[name];
+      const index = { stage: 24, played_date: 25,
+        ...Object.fromEntries(SLAPS_MATCH_IDENTITY_COLUMNS.map((field, i) => [field, 26 + i])) }[name];
       if (index === undefined || [...matches.columns.values()].includes(index)) throw new Error('Missing match column: ' + name);
       if (index >= matchWidth) {
         requests.push({ appendDimension: { sheetId: matchSheetId, dimension: 'COLUMNS', length: index + 1 - matchWidth } });
@@ -289,6 +303,32 @@ function slapsLegacyAdminCommit_(workbook, matches, ratings, plan, catalogue) {
         name === 'date' ? 'userEnteredValue,userEnteredFormat.numberFormat' : 'userEnteredValue');
     }
   }
+  const activeIdentities = slapsMatchIdentitiesEnabled_(workbook);
+  let identities;
+  if (activeIdentities && catalogue && !plan.identitySchema) {
+    const entries = new Map(catalogue.entries);
+    for (const change of plan.catalogueChanges || []) {
+      if (change.row) entries.set(change.key, { row: change.row });
+      else entries.delete(change.key);
+    }
+    identities = slapsIdentityIndex_({ entries });
+  }
+  function ratingColumn(name) {
+    if (!ratings.columns.has(name)) {
+      if (name !== 'player_id') throw new Error('Missing rating column: ' + name);
+      const index = ratings.sheet.getLastColumn();
+      if (index >= ratings.sheet.getMaxColumns()) {
+        requests.push({ appendDimension: { sheetId: ratingSheetId, dimension: 'COLUMNS', length: 1 } });
+      }
+      writeCell(ratingSheetId, 0, index, slapsLegacyAdminCell_(name));
+      ratings.columns.set(name, index);
+    }
+    return ratings.columns.get(name);
+  }
+  if (plan.identitySchema) {
+    for (const name of SLAPS_MATCH_IDENTITY_COLUMNS) matchColumn(name);
+    ratingColumn('player_id');
+  }
   if (plan.matchInsert) {
     const values = Array(matches.sheet.getLastColumn()).fill({});
     for (const [name, value] of Object.entries(plan.matchInsert)) values[matchColumn(name)] = matchCell(name, value);
@@ -298,27 +338,38 @@ function slapsLegacyAdminCommit_(workbook, matches, ratings, plan, catalogue) {
   for (const update of plan.matchUpdates) {
     const location = matches.locations.get(Number(update.match_id));
     audit('match', update.match_id, matchSnapshot(location.row));
-    writeMatch(location, update.changes);
+    const fields = { ...update.changes };
+    if (identities && !('winner_id' in fields) && ['player1', 'player2', 'winner'].some(field => field in fields)) {
+      const row = { ...location.row, ...fields };
+      for (const field of ['player1', 'player2', 'winner']) if (field in fields) row[field + '_id'] = '';
+      Object.assign(fields, slapsIdentityMatchFields_(row, identities));
+    }
+    writeMatch(location, fields);
   }
   const newRatings = [];
   const deletedRatings = [];
   for (const update of plan.ratingUpdates) {
     const location = ratings.locations.get(slapsLegacyEloKey(update.player_name));
-    audit('rating', update.player_name, location ? Object.fromEntries(['player_name', 'elo', 'games_played', 'flag']
+    audit('rating', update.player_name, location ? Object.fromEntries(['player_name', 'elo', 'games_played', 'flag', 'player_id']
       .map(name => [name, location.row[name]])) : null);
     if (!update.after) {
       if (!location) throw new Error('No rating row to remove.');
       deletedRatings.push(location.index);
-    } else if (!location) {
-      const row = { player_name: update.player_name, flag: '🇬🇧', ...update.after };
+    } else {
+      const player = identities?.byName(update.after.player_name || update.player_name);
+      const id = update.player_id || player?.player_id;
+      const after = { ...update.after, ...(id ? { player_id: id } : {}) };
+      for (const name of Object.keys(after)) ratingColumn(name);
+      if (location) {
+        for (const [name, value] of Object.entries(after)) {
+          writeCell(ratingSheetId, location.index, ratingColumn(name), slapsLegacyAdminCell_(value));
+        }
+        continue;
+      }
+      const row = { player_name: update.player_name, flag: activeIdentities ? '' : '🇬🇧', ...after };
       const values = Array(ratings.sheet.getLastColumn()).fill('');
       for (const [name, column] of ratings.columns) values[column] = row[name];
       newRatings.push(values);
-    } else {
-      for (const [name, value] of Object.entries(update.after)) {
-        if (!ratings.columns.has(name)) throw new Error('Missing rating column: ' + name);
-        writeCell(ratingSheetId, location.index, ratings.columns.get(name), slapsLegacyAdminCell_(value));
-      }
     }
   }
   removeRows(ratingSheetId, deletedRatings);

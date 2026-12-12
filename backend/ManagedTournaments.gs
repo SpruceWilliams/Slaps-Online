@@ -39,41 +39,54 @@ function slapsManagedPlayers_(workbook) {
   const { entries } = slapsLegacyCatalogue_(workbook);
   for (const { row } of entries.values()) {
     if (row.kind !== 'player') continue;
-    for (const name of [row.name, ...row.aliases]) players.set(slapsLegacyEloKey(name), row);
+    players.set(slapsLegacyEloKey(row.name), row);
+    if (row.player_id) players.set(row.player_id, row);
+  }
+  for (const { row } of entries.values()) {
+    if (row.kind !== 'player') continue;
+    for (const alias of [...row.aliases, ...(row.previous_ids || [])]) players.set(slapsLegacyEloKey(alias), row);
   }
   return players;
 }
 
-function slapsManagedPlayer_(name, players) {
-  const current = players.get(slapsLegacyEloKey(name));
-  return { name: current?.name || name, nationality: current?.nationality || '', archived: current?.archived === true };
+function slapsManagedPlayer_(name, players, id) {
+  const current = players.get(slapsLegacyEloKey(id)) || players.get(slapsLegacyEloKey(name));
+  return { name: current?.name || name, nationality: current?.nationality || '', archived: current?.archived === true,
+    player_id: current?.player_id || '', display_name: current?.display_name || name, player_code: current?.player_code || '' };
 }
 
 function slapsManagedView_(event, matches, players, today, timezone) {
-  const roster = event.roster.map(player => ({ id: player.id, ...slapsManagedPlayer_(player.name, players) }));
+  const roster = event.roster.map(player => ({ id: player.id, ...slapsManagedPlayer_(player.name, players, player.player_id) }));
   const identities = new Map(roster.map(player => [slapsLegacyEloKey(player.name), player.id]));
+  const rosterIds = new Map(roster.filter(player => player.player_id).map(player => [player.player_id, player.id]));
   const byMatch = new Map(matches.map(row => [String(row.match_id), row]));
   const results = Object.entries(event.fixture_matches).flatMap(([fixtureId, matchId]) => {
     const row = byMatch.get(String(matchId));
     if (!row) return [];
-    const player = field => slapsManagedPlayer_(row[field], players).name || '';
-    const id = field => identities.get(slapsLegacyEloKey(player(field))) || '';
-    return [{ fixture_id: fixtureId, match_id: Number(row.match_id), date: slapsLegacyAdminDate_(row.date, timezone),
+    const player = field => slapsManagedPlayer_(row[field], players, row[field + '_id']).name || '';
+    const id = field => rosterIds.get(row[field + '_id']) || identities.get(slapsLegacyEloKey(player(field))) || '';
+    return [{ fixture_id: fixtureId, match_id: Number(row.match_id), date: row.played_date || slapsLegacyAdminDate_(row.date, timezone),
       player1: player('player1'), player2: player('player2'), winner: player('winner'),
       player1_id: id('player1'), player2_id: id('player2'), winner_id: id('winner'),
       player1_games: row.player1_games, player2_games: row.player2_games, player1_slaps: row.player1_slaps,
       player2_slaps: row.player2_slaps, p1_elo_delta: row.p1_elo_delta, p2_elo_delta: row.p2_elo_delta,
-      elo_applied: row.elo_applied === true || String(row.elo_applied).toLowerCase() === 'true', status: 'accepted' }];
+      elo_applied: row.elo_applied === true || String(row.elo_applied).toLowerCase() === 'true', status: row.status || 'accepted' }];
   });
   const view = slapsCompetitionView({ ...event, participant_ids: roster.map(player => player.id) }, results, roster, today);
-  const names = new Map(roster.map(player => [player.id, player.name]));
+  const profiles = new Map(roster.map(player => [player.id, player]));
   const archived = new Set(roster.filter(player => player.archived && !view.withdrawn_ids.includes(player.id)).map(player => player.id));
   for (const player of [...view.participants, ...view.final_standings, ...view.groups.flatMap(group => group.standings)]) {
-    player.profile_id = names.get(player.id);
+    const profile = profiles.get(player.id);
+    player.profile_id = profile?.player_id || profile?.name;
   }
   for (const fixture of view.fixtures) {
-    fixture.player1_profile_id = names.get(fixture.player1_id);
-    fixture.player2_profile_id = names.get(fixture.player2_id);
+    for (const side of [1, 2]) {
+      const field = 'player' + side;
+      const profile = profiles.get(fixture[field + '_id']);
+      fixture[field + '_profile_id'] = profile?.player_id || profile?.name;
+      fixture[field + '_display_name'] = profile?.display_name;
+      fixture[field + '_code'] = profile?.player_code;
+    }
     if (event.cancelled && !fixture.result) fixture.status = 'cancelled';
     if (fixture.status === 'ready' && [fixture.player1_id, fixture.player2_id].some(id => archived.has(id))) fixture.status = 'waiting';
   }
@@ -121,7 +134,7 @@ function slapsManagedPodium_(view) {
   const places = view.format === 'round_robin' ? [1, 2] : [1, 2, 3];
   return view.final_standings.filter(row => places.includes(row.rank) && counted(row.rank) && recorded.has(row.id) &&
     (row.rank !== 3 || games.some(fixture => fixture.stage === 'third_place' && fixture.winner_id === row.id)))
-    .map(row => ({ player_name: row.name, event_id: view.id, event_name: view.name, date: completed, place: row.rank,
+    .map(row => ({ player_name: row.name, player_id: row.profile_id, event_id: view.id, event_name: view.name, date: completed, place: row.rank,
       world_championship: view.world_championship,
       title: row.rank === 1 && view.world_championship ? 'World Champion' : ['Winner', 'Runner-up', 'Third place'][row.rank - 1] }));
 }
@@ -238,11 +251,16 @@ function slapsManagedTournamentSubmission_(workbook, data, matches) {
   }
   const key = slapsLegacyEloKey;
   if (key(data.player1) !== key(fixture.player1) || key(data.player2) !== key(fixture.player2) ||
+      [1, 2].some(side => {
+        const profile = fixture['player' + side + '_profile_id'];
+        return profile?.startsWith('p-') && data['player' + side + '_id'] && profile !== data['player' + side + '_id'];
+      }) ||
       ![key(fixture.player1), key(fixture.player2)].includes(key(data.winnername))) {
     slapsLegacyAdminFail_('The submitted players do not match this fixture.', 'fixture_conflict');
   }
   const sheet = workbook.getSheetByName(SLAPS_MANAGED_SHEET);
-  return { competitionName: event.name, stage: fixture.stage, eloEligible: event.elo_eligible,
+  return { competitionId: event.id, competitionName: event.name, stage: fixture.stage, eloEligible: event.elo_eligible,
+    refereeRequired: event.referee_required === true || event.elo_eligible,
     requests(matchId) {
       const next = { ...event, revision: event.revision + 1, fixture_matches: { ...event.fixture_matches, [fixture.id]: matchId } };
       return [slapsManagedStateRequest_(sheet, entry, next)];
@@ -288,7 +306,8 @@ function slapsManagedSettings_(data, previous, players, matches, stored) {
     const player = slapsManagedPlayer_(text(value, 80, 'player name'), players);
     const id = priorByName.get(key(player.name));
     if (player.archived && !id) slapsLegacyAdminFail_('Restore an archived player before adding them.', 'invalid_request');
-    return { id: id || 'player-' + Utilities.getUuid(), name: player.name };
+    return { id: id || 'player-' + Utilities.getUuid(), name: player.name,
+      ...(player.player_id ? { player_id: player.player_id } : {}) };
   });
   const format = data.format;
   const group_count = format === 'groups_knockout' ? Number(data.group_count) : 1;
@@ -316,7 +335,8 @@ function slapsManagedSettings_(data, previous, players, matches, stored) {
   }
   return { name, date, format, roster, group_count, qualify_per_group, meetings_per_pair, win_points, loss_points, tiebreak,
     seed_pairs, scorecard: true, third_place: data.third_place === true && format !== 'round_robin',
-    elo_eligible: data.elo_eligible === true, world_championship: data.world_championship === true,
+    elo_eligible: data.elo_eligible === true, referee_required: data.referee_required === true || data.elo_eligible === true,
+    world_championship: data.world_championship === true,
     registration_open: data.registration_open === true, cancelled: data.cancelled === true,
     location: text(data.location, 120, 'location', true), match_rules: text(data.match_rules, 320, 'match rules', true) };
 }
@@ -366,7 +386,8 @@ function slapsManagedTournamentAdmin_(workbook, action, data) {
         const { name } = player;
         if (!event.roster.some(player => slapsLegacyEloKey(slapsManagedPlayer_(player.name, players).name) === slapsLegacyEloKey(name))) {
           if (locked || event.roster.length >= 40) slapsLegacyAdminFail_('The tournament roster is locked or full.', 'roster_locked');
-          event.roster.push({ id: 'player-' + Utilities.getUuid(), name });
+          event.roster.push({ id: 'player-' + Utilities.getUuid(), name,
+            ...(player.player_id ? { player_id: player.player_id } : {}) });
           if (project(event).conflicts.length) slapsLegacyAdminFail_('This approval conflicts with recorded fixtures.', 'fixture_conflict');
           slapsManagedPersist_(workbook, stored, entry, event, action);
         }

@@ -51,6 +51,7 @@ p { margin: 0 0 .7rem; }
 hr { border: 0; border-top: 1px solid var(--border); margin: .9rem 0; }
 [hidden], .hidden { display: none !important; }
 .muted { color: var(--muted); }
+.record-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
 .block { margin-top: .65rem; }
 .text-link { font-weight: 700; }
 .link-soft { font-size: .9rem; color: var(--muted); }

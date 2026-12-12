@@ -6,17 +6,17 @@
   <meta name="theme-color" content="#18362c">
   <title>Slaps Online | Rankings and match results</title>
   <link rel="icon" href="favicon.png" type="image/png" sizes="96x96">
-  <link rel="stylesheet" href="styles.css?v=predictor-1">
+  <link rel="stylesheet" href="styles.css?v=match-logger-1">
   <link rel="preconnect" href="https://docs.google.com" crossorigin>
   <link rel="preconnect" href="https://script.google.com" crossorigin>
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
-  <link rel="modulepreload" href="js/legacy-read.js?v=profile-rank-1">
-  <link rel="modulepreload" href="js/legacy-sheet.js?v=managed-release-1">
+  <link rel="modulepreload" href="js/legacy-read.js?v=match-logger-1">
+  <link rel="modulepreload" href="js/legacy-sheet.js?v=match-logger-1">
   <script src="js/config.js?v=managed-release-1" defer></script>
-  <script src="js/api.js?v=profile-rank-1" defer></script>
-  <script src="js/ratings.js?v=legacy-rankings-2" defer></script>
-  <script src="js/index.js?v=managed-release-1" defer></script>
-  <script type="module" src="js/predictor.js?v=predictor-1"></script>
+  <script src="js/api.js?v=match-logger-1" defer></script>
+  <script src="js/ratings.js?v=match-logger-1" defer></script>
+  <script src="js/index.js?v=match-logger-1" defer></script>
+  <script type="module" src="js/predictor.js?v=match-logger-1"></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to content</a>
@@ -43,9 +43,12 @@
             <h1 id="rankings-title">Current world<br class="hero-break"> rankings</h1>
             <p>Official ratings from recorded matches.</p>
           </div>
-          <a class="button button-primary record-action" href="gameform.html?v=legacy-rankings-2">
-            Record a match <span aria-hidden="true">↗</span>
-          </a>
+          <div class="record-actions">
+            <a class="button button-primary record-action" href="gameform.html?v=legacy-rankings-2">
+              Record a match <span aria-hidden="true">↗</span>
+            </a>
+            <a class="button button-secondary record-action" href="log-match.html">Log Match</a>
+          </div>
         </div>
         <div id="elo-top" class="rankings-body">
           <p class="muted" role="status">Loading rankings…</p>

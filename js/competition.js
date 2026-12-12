@@ -1,4 +1,4 @@
-import { computeStandings, isTrue, standingsBasis, toNum } from "./competition-standings.js?v=tournament-ranking-1";
+import { computeStandings, isTrue, standingsBasis, toNum } from "./competition-standings.js?v=match-logger-1";
 
 const { escapeHtml } = window.Slaps;
 
@@ -21,7 +21,9 @@ function materializeFlags(container) {
 function buildFlagMap(ratings) {
   const map = Object.create(null);
   (ratings || []).forEach(r => {
-    map[r.name || r.player_name] = String(r.nationality || r.flag || "").trim();
+    const flag = String(r.nationality || r.flag || "").trim();
+    map[r.name || r.player_name] = flag;
+    if (r.id || r.player_id) map[r.id || r.player_id] = flag;
   });
   return map;
 }
@@ -32,8 +34,8 @@ function computeCompetitionStats(compMatches) {
   let mostSlaps = null, maxSlaps = -1;
 
   for (const m of compMatches) {
-    players.add(m.player1);
-    players.add(m.player2);
+    players.add(m.player1_id || m.player1);
+    players.add(m.player2_id || m.player2);
 
     const totalGames = toNum(m.player1_games) + toNum(m.player2_games);
     if (totalGames > maxGames) { maxGames = totalGames; longestByGames = m; }
@@ -103,8 +105,8 @@ function renderStandings(standings, flagMap, league, basis) {
             <tr>
               <td>${league || basis === "rating" ? s.place : i + 1}</td>
                 <td>
-                <span data-country-flag="${escapeHtml(flagMap[s.player])}"></span>
-                <a class="player-link" href="player.html?player=${encodeURIComponent(s.player)}">${escapeHtml(s.player)}</a>
+                <span data-country-flag="${escapeHtml(flagMap[s.player_id] || flagMap[s.player])}"></span>
+                <a class="player-link" href="player.html?player=${encodeURIComponent(s.player_id)}">${escapeHtml(s.player)}</a>
                 </td>
               <td>${s.wins}–${s.losses}</td>
               <td>${s.matches}</td>
@@ -146,9 +148,9 @@ function renderAllMatches(compMatches) {
               <td>${i + 1}</td>
               <td>${escapeHtml(formatDate(m.date))}</td>
               ${showStage ? `<td>${escapeHtml(window.Slaps.stageLabel(m.stage) || "—")}</td>` : ""}
-              <td>${escapeHtml(m.player1)}</td>
+              <td>${escapeHtml(m.player1_label || m.player1)}</td>
               <td>${toNum(m.player1_games)}–${toNum(m.player2_games)}</td>
-              <td>${escapeHtml(m.player2)}</td>
+              <td>${escapeHtml(m.player2_label || m.player2)}</td>
               <td>${toNum(m.player1_slaps)}–${toNum(m.player2_slaps)}</td>
               <td>${isTrue(m.elo_applied) ? "✓" : ""}</td>
             </tr>
@@ -374,7 +376,7 @@ function renderHistoricalGroups(matches, flagMap) {
   for (const match of matches) {
     for (const side of [1, 2]) {
       const player = historicalPlayer(match, side);
-      if (player.name) players.set(player.name, player);
+      if (player.name) players.set(player.id || player.name, player);
     }
   }
   const decided = matches.filter(match => match.player1 && match.player2 && [match.player1, match.player2].includes(match.winner));
@@ -387,7 +389,7 @@ function renderHistoricalGroups(matches, flagMap) {
   if (byRating) columns.push("Tournament Rating");
   historicalTable(standingsSection, "Group-stage standings", columns,
     standings.map(row => [
-      cell => playerLink(cell, players.get(row.player) || { name: row.player }, flagMap),
+      cell => playerLink(cell, players.get(row.player_id) || { id: row.player_id, name: row.player }, flagMap),
       row.matches, row.wins, row.losses, `${row.gamesFor}/${row.gamesAgainst}`, `${row.slapsFor}/${row.slapsAgainst}`,
       ...(byRating ? [row.perf == null ? "—" : Math.round(row.perf)] : [])
     ]));
@@ -525,7 +527,7 @@ function attachInlineEditor(event, fixture, action, placement) {
     heading.tabIndex = -1;
     const stage = api.stageLabel(fixture.stage);
     if (stage) add(box, "p", "Tournament stage · " + stage, "muted");
-    const isRated = event.format_rules?.elo_eligible === true;
+    const needsReferee = event.format_rules?.elo_eligible === true || event.format_rules?.referee_required === true;
     const fields = add(box, "form", undefined, "fixture-entry");
     const inputs = add(fields, "fieldset", undefined, "scorecard-fields");
     const date = scoreField(inputs, "Date played", "date", "date");
@@ -560,7 +562,7 @@ function attachInlineEditor(event, fixture, action, placement) {
         input.setAttribute("aria-label", name + " " + colour + " cards");
       }
     }
-    if (isRated) {
+    if (needsReferee) {
       const referee = scoreField(inputs, "Referee name", "referee", "text");
       referee.required = true;
       referee.maxLength = 80;
@@ -604,8 +606,8 @@ function attachInlineEditor(event, fixture, action, placement) {
       if (saving) return;
       if (!payload) {
         const referee = fields.elements.referee?.value.trim() || "";
-        if (isRated && !referee) {
-          setStatus("Enter the referee’s name for this official result.", "error");
+        if (needsReferee && !referee) {
+          setStatus("Enter the referee’s name for this result.", "error");
           fields.elements.referee.focus();
           return;
         }
@@ -690,6 +692,11 @@ function fixtureAction(parent, event, fixture, placement) {
   action.setAttribute("aria-expanded", "false");
   action.setAttribute("aria-label", "Record result for " + fixture.player1 + " vs " + fixture.player2);
   attachInlineEditor(event, fixture, action, placement);
+  if (!saved) {
+    const logger = add(parent, "a", "Log Match", "button button-secondary fixture-logger-link");
+    logger.href = "log-match.html?" + new URLSearchParams({ competition: event.id, fixture: fixture.id });
+    logger.setAttribute("aria-label", "Log match for " + fixture.player1 + " vs " + fixture.player2);
+  }
 }
 
 function renderScorecardReceipt(parent, result) {

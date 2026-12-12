@@ -36,6 +36,47 @@ For the tournament rollout, the previous live deployment was Apps Script version
 
 The new submission path stores a hashed draft ID and its receipt in `slaps_submission_receipts`. The receipt, match, rating changes and fixture link are applied in one Sheets batch. Retrying the same draft returns the saved match ID. A new draft can record a rematch with the same score. The original ledger still has no new request IDs in its public match columns. Keep the receipt tab with the workbook so retries of deleted results stay reserved.
 
+## Match logger release
+
+The logger lives at `/Slaps-Online/log-match.html` in this Pages project. Links on the homepage and ready fixtures keep the existing entry form and scorecard available. The logger submits through `slapsLegacySubmit`, with the original match, ratings, directory, and tournament tabs updated in the same Sheets batch as the receipt. The deployed eligible-result rule applies Elo after a successful save. The receipt UI also supports a backend response of `pending` or `awaiting_referee_verification`.
+
+### Rehearse the upgrade
+
+1. From the original spreadsheet, make a restricted copy of the workbook with its existing tabs and spreadsheet time zone. Copy the active Apps Script project, point its workbook-opening function at the copy, and enable the Google Sheets v4 advanced service there. Use a rehearsal admin verifier. Set `SLAPS_MANAGED_TOURNAMENT_BOOK` to the copy ID and `SLAPS_MANAGED_TOURNAMENTS=true`. Keep the existing `Code.gs` hooks listed above and replace the repository's `.gs` modules together, including `LegacyIdentities.gs`.
+2. Set the Script Property `SLAPS_MATCH_IDENTITIES_BOOK` to the copy ID. Run `slapsPreviewIdentityMigration` from the Apps Script editor and review its execution log. `review` identifies historical match IDs that need a decision about the players or winner. Run `slapsApplyIdentityMigration` after reviewing the report. The batch adds the headers, directory identities, and backfill without changing the existing name, date, score, or Elo cells. Run the preview again to confirm a repeat would write no additional identities. Resolve any flagged records through review of the original evidence and record the verified side IDs and winner ID before clearing `identity_review`.
+3. Create a test **web app** deployment for the copy, using the access needed by the intended testers. Check `?action=match_recording` on its `/exec` endpoint for `atomic_results`, `player_identities`, `match_logger`, and `fixture_scoring`. Confirm `?action=matches` includes `player1_id`, `player2_id`, `winner_id`, and `duration_seconds`, and `?action=player_details` includes `player_id` and `player_code`. The `matches` response should continue emitting its named header fields. This supports browsers without access to the direct Sheets projection.
+4. Use a preview location in this Pages project with the candidate files and a preview-only `js/config.js` pointing to the test `/exec` and copied sheet. Load that preview on a phone and use the steps below. Any shared preview must be able to reach the test deployment. The production config should retain the existing production endpoint and workbook ID.
+
+### Ledger additions
+
+| Location | Added data |
+| --- | --- |
+| `matches`, AA–AF | `player1_id`, `player2_id`, `winner_id`, `duration_seconds`, `competition_id`, `identity_review`. Duration is a whole number of seconds for live results and empty for past results. The existing player and winner columns remain the unique ledger names. |
+| `ratings` | `player_id` appended after the existing fields. Elo snapshots and match counts use the existing calculation and minimum of five rated matches for leaderboard eligibility. |
+| `slaps_directory` | The player metadata in `aliases` also stores `player_id`, `player_code`, `display_name`, optional `nickname`, and previous IDs after a merge. Existing aliases and archive metadata remain readable. Explicitly added profiles have a unique ledger name that includes the public code. The site displays the chosen spelling and labels identical names by code. |
+| `slaps_tournaments` | Fixtures keep their existing schedule IDs and match links. The public fixture exposes the corresponding durable player profile IDs. Players approved before recording their first match can receive an ID as part of that save. |
+| `slaps_submission_receipts` | The existing digest and receipt columns remain in use. Retain this tab with every backup and rollback. |
+
+The legacy `/exec` handler for clients that omit `slaps_result_api` must keep its `slapsLegacyRecordedSubmission` lookup under the same script lock. New site versions, including `gameform.html`, use the atomic endpoint advertised by `match_recording`. Keep the atomic path enabled throughout rollout. Results appended by an older client during the release window can be picked up by running the migration again.
+
+### Verify and publish
+
+1. In the copy, save a live friendly and check that duration, the explicit winner, match activity, and the predictor update without official Elo. Save a backdated rated one-off result and compare the affected snapshots and ratings in played-date order. The verified-history planner reports an error if it cannot reconcile the existing rating chain.
+2. Record a ready fixture using the logger link, verify the single main-ledger row, and check the applicable standings, progression, and Elo. Edit the score in Admin and check that the same fixture reflects the correction. Check that two matching display names resolve to separate profile links and appear separately in the predictor and head-to-head history.
+3. Simulate a lost response after a write and retry the unchanged draft ID. Check that the same receipt returns and that the match, profiles, Elo, and fixture are written once. Then intentionally start another match and confirm a new ID. Submit from the original `gameform.html` as well. Check the logo, favicon, navigation and result links under `/Slaps-Online/` in both themes.
+4. Record the production deployment version and Pages commit, and back up the full workbook. Install the updated Apps Script code and backfill production using the same editor steps. Verify the existing production `/exec` deployment and update that deployment to the approved version before merging or publishing the Pages change. Repeat the migration preview after the switch to catch any old-format rows written during cutover. Verify the permanent route with a phone and coordinate a clean real result or another owner-approved production write for the final check.
+5. After production verification, generate a QR for `https://sprucewilliams.github.io/Slaps-Online/log-match.html`. Supply print-ready vector artwork with a four-module quiet zone. Scan an actual-size proof with a phone from the normal viewing distance and verify the full flow opens at that URL before approving mat production.
+
+### Roll back after launch
+
+1. Set `SLAPS_MATCH_LOGGER_PAUSED=true` in the current Apps Script project. The same backend still checks existing receipts before rejecting a new logger write. Save a fresh backup of the live workbook and record the Pages commit and deployment version at the time of the pause.
+2. Reconcile any unconfirmed drafts against the live receipt tab and matches. Keep all newly accepted matches and their player IDs, profile rows, fixture links, scores, and ratings. Keep the identity-aware backend and public readers serving these rows. Restore the previous UI through a Pages change that keeps those readers and, if needed, hides only the logger entry links. Keep the endpoint and workbook IDs unchanged.
+3. If a script change also needs reverting, release a compatibility version with the current directory reader, ID-aware writer, and receipt lookup retained. Test it on a fresh copy of the current workbook before switching deployment. If re-enabling the logger, verify the paused drafts and set `SLAPS_MATCH_LOGGER_PAUSED=false`.
+
+### Automated rehearsal
+
+Run `node --test tests/match-logger.test.cjs`. To also verify a public snapshot, set `SLAPS_REHEARSAL_SNAPSHOT` to a private folder containing `matches.json` from the public `/exec?action=matches` endpoint and `ratings.gviz` and `slaps_directory.gviz` from the public Sheets Visualization feed. The tests run the Apps Script modules against an in-memory Sheets adapter. They never submit to the live service. The separate Google Sheets deployment and phone proof are release checks.
+
 ## Corrections and recovery
 
 An admin previews each edit or deletion before applying it. The preview lists the affected players' before-and-after Elo and any other match snapshots that will change. It expires if results or ratings change. Metadata edits preserve saved ratings. Elo changes use played date and match ID order when the affected sequence can be verified against the original saved counts and snapshots. A date move that cannot be verified leaves the saved result unchanged.

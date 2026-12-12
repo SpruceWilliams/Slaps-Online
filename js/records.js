@@ -60,8 +60,8 @@ function computeRecords(matches, ratedOnly = true) {
   const matchupCounts = new Map();
 
   for (const m of filtered) {
-    const p1 = m.player1;
-    const p2 = m.player2;
+    const p1 = m.player1_id || m.player1;
+    const p2 = m.player2_id || m.player2;
 
     const totalSlaps = toNum(m.player1_slaps) + toNum(m.player2_slaps);
     const totalGames = toNum(m.player1_games) + toNum(m.player2_games);
@@ -76,8 +76,10 @@ function computeRecords(matches, ratedOnly = true) {
     const abs1 = Math.abs(p1Delta);
     const abs2 = Math.abs(p2Delta);
 
-    const eloMainPlayer = abs1 >= abs2 ? m.player1 : m.player2;
-    const eloOtherPlayer = abs1 >= abs2 ? m.player2 : m.player1;
+    const firstLabel = m.player1_label || m.player1;
+    const secondLabel = m.player2_label || m.player2;
+    const eloMainPlayer = abs1 >= abs2 ? firstLabel : secondLabel;
+    const eloOtherPlayer = abs1 >= abs2 ? secondLabel : firstLabel;
 
     const eloMainDelta = abs1 >= abs2 ? p1Delta : p2Delta;
     const eloOutcome =
@@ -98,18 +100,21 @@ function computeRecords(matches, ratedOnly = true) {
 
     // count matchup (order-independent)
     if (p1 && p2) {
-      const a = String(p1);
-      const b = String(p2);
-      const key = a < b ? `${a}|||${b}` : `${b}|||${a}`;
-      matchupCounts.set(key, (matchupCounts.get(key) || 0) + 1);
+      const first = String(p1) < String(p2);
+      const key = JSON.stringify(first ? [p1, p2] : [p2, p1]);
+      const record = matchupCounts.get(key) || { a: first ? firstLabel : secondLabel,
+        b: first ? secondLabel : firstLabel, count: 0 };
+      record.count++;
+      matchupCounts.set(key, record);
     }
 
     for (const side of [1, 2]) {
-      const name = m[`player${side}`];
-      if (!name) continue;
+      const id = m[`player${side}_id`] || m[`player${side}`];
+      const name = m[`player${side}_label`] || m[`player${side}`];
+      if (!id) continue;
 
-      if (!playerTotals.has(name)) {
-        playerTotals.set(name, {
+      if (!playerTotals.has(id)) {
+        playerTotals.set(id, {
           name,
           matches: 0,
           slaps: 0,
@@ -120,7 +125,7 @@ function computeRecords(matches, ratedOnly = true) {
         });
       }
 
-      const p = playerTotals.get(name);
+      const p = playerTotals.get(id);
 
       p.matches++;
       p.slaps += toNum(m[`player${side}_slaps`]);
@@ -128,7 +133,7 @@ function computeRecords(matches, ratedOnly = true) {
       p.yellow += toNum(m[`player${side}_yellow`]);
       p.red += toNum(m[`player${side}_red`]);
 
-      if (m.winner === name) p.wins++;
+      if ((m.winner_id || m.winner) === id) p.wins++;
     }
   }
 
@@ -147,11 +152,7 @@ function computeRecords(matches, ratedOnly = true) {
 
 
 
-  const topMatchups = Array.from(matchupCounts.entries())
-    .map(([key, count]) => {
-      const [a, b] = key.split("|||");
-      return { a, b, count };
-    })
+  const topMatchups = Array.from(matchupCounts.values())
     .sort((x, y) => y.count - x.count)
     .slice(0, 5);
 

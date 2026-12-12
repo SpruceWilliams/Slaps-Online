@@ -293,7 +293,7 @@
       const players = [...playerOptions.values()].sort((a, b) => a.name.localeCompare(b.name));
       for (const [index, select] of [first, second].entries()) {
         select.replaceChildren(new Option("Choose a player", ""));
-        for (const player of players) select.add(new Option(player.name + " (" + currentRating(player) + ")", player.id));
+        for (const player of players) select.add(new Option((player.label || player.name) + " (" + currentRating(player) + ")", player.id));
         select.value = selected[index]?.id || "";
         select.disabled = false;
       }

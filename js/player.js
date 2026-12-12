@@ -43,7 +43,7 @@
 
   function rival(row) {
     const other = 3 - side(row);
-    const name = row[`player${other}`] || 'Unknown player';
+    const name = row[`player${other}_label`] || row[`player${other}`] || 'Unknown player';
     return { name, key: row[`player${other}_id`] || name };
   }
 
@@ -61,6 +61,10 @@
       if (country) target.append(document.createTextNode(country));
     }
     const rank = profile.rank;
+    if (profile.player_code) {
+      if (target.childNodes.length) target.append(document.createTextNode(' · '));
+      target.append(document.createTextNode('Player code ' + profile.player_code));
+    }
     if (profile.rank_status === 'ranked' && Number.isInteger(rank) && rank > 0) {
       if (target.childNodes.length) target.append(document.createTextNode(' · '));
       const ranking = document.createElement('a');

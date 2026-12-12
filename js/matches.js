@@ -10,11 +10,21 @@ const matchColumns = [
   ["P1 Elo change", "p1_elo_delta"], ["P2 Elo change", "p2_elo_delta"]
 ];
 
+function matchDuration(value) {
+  const duration = Number(value);
+  if (value == null || value === "" || !Number.isSafeInteger(duration) || duration < 0) return "—";
+  const hours = Math.floor(duration / 3600);
+  const minutes = Math.floor(duration / 60) % 60;
+  const seconds = duration % 60;
+  return [hours ? hours + " h" : "", hours || minutes ? minutes + " min" : "", seconds + " sec"].filter(Boolean).join(" ");
+}
+
 function renderMatches(container, matches) {
   if (!Array.isArray(matches)) throw new Error("Invalid match data");
   const table = document.createElement("table");
   table.className = "table matches-table";
   const headers = table.createTHead().insertRow();
+  const details = new URLSearchParams(location.search).has("match");
   for (const [label] of matchColumns) {
     const th = document.createElement("th");
     th.scope = "col";
@@ -32,7 +42,7 @@ function renderMatches(container, matches) {
         const link = document.createElement("a");
         link.href = "player.html?player=" + encodeURIComponent(match[key + "_id"] || value);
         link.className = "player-link";
-        link.textContent = value;
+        link.textContent = match[key + "_label"] || value;
         cell.append(link);
       } else if (key === "date") {
         cell.textContent = String(value || "").split("T")[0];
@@ -40,6 +50,11 @@ function renderMatches(container, matches) {
         cell.textContent = value === true || String(value).toLowerCase() === "true" ? "Yes" : "No";
       } else if (key === "stage") {
         cell.textContent = window.Slaps.stageLabel(value) || "—";
+      } else if (key === "competition_name" && value && match.event_id) {
+        const link = document.createElement("a");
+        link.href = "competition.html?" + new URLSearchParams({ comp: match.event_id });
+        link.textContent = value;
+        cell.append(link);
       } else {
         cell.textContent = value == null || value === "" ? "—" : value;
       }
@@ -58,4 +73,12 @@ function renderMatches(container, matches) {
   wrapper.setAttribute("aria-label", "Scrollable match history");
   wrapper.append(table);
   container.replaceChildren(wrapper);
+  if (details && matches[0]) {
+    const match = matches[0];
+    const summary = document.createElement("p");
+    const pairing = [match.player1_label || match.player1, match.player2_label || match.player2].join(" vs ");
+    const duration = matchDuration(match.duration_seconds);
+    summary.textContent = duration === "—" ? pairing : `${pairing} · Duration ${duration}`;
+    container.prepend(summary);
+  }
 }

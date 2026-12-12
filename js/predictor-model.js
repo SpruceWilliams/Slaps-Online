@@ -33,10 +33,10 @@ function identities(directory) {
     const label = text(entry?.name ?? entry?.player_name);
     const id = text(entry?.id ?? entry?.player_id) || label;
     if (!id || profiles.has(id)) continue;
-    const profile = { id, name: label || id, archived: entry.archived === true, inactive: entry.inactive === true };
+    const profile = { id, name: text(entry.label) || label || id, archived: entry.archived === true, inactive: entry.inactive === true };
     profiles.set(id, profile);
-    for (const label of [id, profile.name, ...(Array.isArray(entry.aliases) ? entry.aliases : [])]) {
-      const alias = key(label);
+    for (const reference of [id, label, profile.name, ...(Array.isArray(entry.aliases) ? entry.aliases : [])]) {
+      const alias = key(reference);
       if (!alias) continue;
       aliases.set(alias, !aliases.has(alias) || aliases.get(alias) === profile ? profile : null);
     }
@@ -69,7 +69,7 @@ function baseK(completed) {
 function matchEvidence(matches, asOf, resolve) {
   const candidates = [];
   for (const row of matches) {
-    if (!row || (row.status != null && typeof row.status !== "string") || !COMPLETED.has(key(row.status))) continue;
+    if (!row || row.identity_review || (row.status != null && typeof row.status !== "string") || !COMPLETED.has(key(row.status))) continue;
     const matchId = natural(row.match_id ?? row.id);
     const date = day(row.played_date) || day(row.date);
     if (!matchId || !date || date > asOf) continue;

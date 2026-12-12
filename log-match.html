@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log Match · Slaps Online</title>
+  <link rel="icon" href="favicon.png" type="image/png" sizes="96x96">
+  <link rel="stylesheet" href="styles.css?v=match-logger-1">
+  <link rel="stylesheet" href="forms.css?v=match-recording-1">
+  <script src="js/config.js?v=managed-release-1" defer></script>
+  <script src="js/api.js?v=match-logger-1" defer></script>
+  <link rel="stylesheet" href="logger.css">
+  <script src="js/match-logger.js" defer></script>
+  <script src="js/gameform.js?v=match-logger-1" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html" aria-label="Slaps Online home">
+        <img class="site-logo" src="isfpink.svg" alt="">
+      </a>
+      <nav class="site-nav" aria-label="Main">
+        <a href="ratingtable.html?v=legacy-rankings-2">Rankings</a>
+        <a href="matchtable.html?v=legacy-rankings-2">Matches</a>
+        <a href="index.html#events">Events</a>
+        <a href="https://www.slapsgame.co.uk/">Play online ↗</a>
+      </nav>
+      <button type="button" class="theme-toggle" data-theme-toggle aria-label="Appearance"></button>
+    </div>
+  </header>
+  <main id="main" class="container stack match-entry match-logger">
+    <aside class="card" id="fixture-context" aria-label="Competition fixture" hidden>
+      <h2 id="fixture-title">Loading fixture…</h2>
+      <p id="fixture-status" class="muted" role="status"></p>
+      <p id="fixture-stage" class="muted" hidden>Tournament stage <strong></strong></p>
+      <a id="back-to-competition" class="link-soft" href="index.html#events">← Competition</a>
+    </aside>
+    <form id="match-form" class="card match-form" data-logger method="post" novalidate>
+      <section class="logger-step" data-logger-step="landing">
+        <h1>Slaps Online</h1>
+        <button type="button" class="button button-primary" data-next="when">Log Match</button>
+      </section>
+      <section class="logger-step" data-logger-step="when" hidden>
+        <h1 tabindex="-1">Has this match already been played?</h1>
+        <div class="form-actions">
+          <button type="button" class="button button-primary" data-mode="past">Yes, enter a result</button>
+          <button type="button" class="button button-secondary" data-mode="live">No, score it live</button>
+        </div>
+      </section>
+      <section class="logger-step" data-logger-step="setup" hidden>
+        <h1 tabindex="-1">Match setup</h1>
+      <div class="form-grid">
+        <label class="form-field" id="logger-type-field">Match type
+          <select name="match_type">
+            <option value="friendly">Friendly</option>
+            <option value="headtohead">One-off Match</option>
+            <option value="tournament">Tournament Match</option>
+          </select>
+        </label>
+        <label class="form-field">Date played
+          <input name="date" type="date" required>
+        </label>
+        <label id="stage-field" class="form-field" hidden>Tournament stage
+          <select name="stage" disabled>
+            <option value="">Choose a stage</option>
+            <option value="league">League match</option>
+            <option value="knockout">Knockout match</option>
+            <option value="quarter_final">Quarter-final</option>
+            <option value="semi_final">Semi-final</option>
+            <option value="final">Final</option>
+            <option value="third_place">Third-place playoff</option>
+          </select>
+        </label>
+      </div>
+      <fieldset class="entry-section">
+        <legend>Players</legend>
+        <div class="form-grid">
+          <div class="player-picker" data-player="1">
+            <label for="player-1">Player 1</label>
+            <input id="player-1" class="player-search" type="text" role="combobox"
+                   aria-autocomplete="list" aria-controls="player-results-1"
+                   aria-expanded="false" autocomplete="off" spellcheck="false"
+                   placeholder="Search player names" maxlength="80">
+            <ul id="player-results-1" class="picker-results" role="listbox"
+                aria-label="Player 1 results" hidden></ul>
+            <button class="text-button add-player" type="button" aria-expanded="false"
+                    aria-controls="new-player-1">Add new player</button>
+            <div id="new-player-1" class="new-player-fields" hidden>
+              <label for="new-name-1">New player 1 name</label>
+              <input id="new-name-1" class="new-player-name" type="text" maxlength="80" spellcheck="false" autocomplete="off">
+              <label for="nationality-1">Nationality <span class="muted">(optional)</span></label>
+              <select id="nationality-1" class="new-player-nationality">
+                <option value="">Unspecified</option>
+              </select>
+            </div>
+          </div>
+          <div class="player-picker" data-player="2">
+            <label for="player-2">Player 2</label>
+            <input id="player-2" class="player-search" type="text" role="combobox"
+                   aria-autocomplete="list" aria-controls="player-results-2"
+                   aria-expanded="false" autocomplete="off" spellcheck="false"
+                   placeholder="Search player names" maxlength="80">
+            <ul id="player-results-2" class="picker-results" role="listbox"
+                aria-label="Player 2 results" hidden></ul>
+            <button class="text-button add-player" type="button" aria-expanded="false"
+                    aria-controls="new-player-2">Add new player</button>
+            <div id="new-player-2" class="new-player-fields" hidden>
+              <label for="new-name-2">New player 2 name</label>
+              <input id="new-name-2" class="new-player-name" type="text" maxlength="80" spellcheck="false" autocomplete="off">
+              <label for="nationality-2">Nationality <span class="muted">(optional)</span></label>
+              <select id="nationality-2" class="new-player-nationality">
+                <option value="">Unspecified</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <p id="directory-status" class="muted" role="status"></p>
+        <button id="retry-directory" class="button button-secondary" type="button" hidden>Retry player lookup</button>
+      </fieldset>
+      <fieldset id="rated-fields" class="entry-section" hidden>
+        <legend>Match details</legend>
+        <div class="form-grid">
+          <label id="referee-field" class="form-field">Referee name <span class="muted" id="referee-optional">(optional)</span>
+            <input name="referee" maxlength="80" autocomplete="off">
+          </label>
+          <div class="form-field competition-picker" id="competition-field">
+            <label for="competition-name">Competition name <span id="competition-optional" class="muted">(optional)</span></label>
+            <input id="competition-name" name="competition_name" maxlength="120" autocomplete="off"
+                   role="combobox" aria-autocomplete="list" aria-controls="competition-suggestions"
+                   aria-expanded="false" aria-describedby="competition-feedback">
+            <input type="hidden" name="event_id">
+            <ul id="competition-suggestions" class="picker-results" role="listbox" aria-label="Competitions" hidden></ul>
+            <p id="competition-feedback" class="muted" aria-live="polite"></p>
+            <a id="competition-fixtures-link" class="link-soft" href="index.html#events" hidden>Choose a fixture on the competition page</a>
+            <button id="retry-competitions" class="text-button" type="button" hidden>Retry competition lookup</button>
+          </div>
+        </div>
+      </fieldset>
+        <div class="form-actions">
+          <button id="logger-continue" type="button" class="button button-primary">Continue</button>
+          <button type="button" class="button button-secondary" data-next="when">Back</button>
+        </div>
+      </section>
+      <section class="logger-step" data-logger-step="score" hidden>
+        <div class="logger-score-header">
+          <h1 tabindex="-1">Score the match</h1>
+          <time data-match-clock aria-label="Elapsed time">00:00</time>
+        </div>
+        <div class="logger-scoreboard">
+          <section class="logger-player" aria-labelledby="logger-player-1">
+            <h3 id="logger-player-1" data-player-label="1">Player 1</h3>
+            <div class="logger-counter">
+              <h4>Rounds won</h4>
+              <div class="logger-counter-controls">
+                <button type="button" data-counter="player1_games" data-delta="-1" aria-label="Subtract rounds won for Player 1" disabled>&minus;</button>
+                <output data-score="player1_games">0</output>
+                <button type="button" data-counter="player1_games" data-delta="1" aria-label="Add rounds won for Player 1" disabled>+</button>
+              </div>
+            </div>
+            <div class="logger-counter">
+              <h4>Slaps won</h4>
+              <div class="logger-counter-controls">
+                <button type="button" data-counter="player1_slaps" data-delta="-1" aria-label="Subtract slaps won for Player 1" disabled>&minus;</button>
+                <output data-score="player1_slaps">0</output>
+                <button type="button" data-counter="player1_slaps" data-delta="1" aria-label="Add slaps won for Player 1" disabled>+</button>
+              </div>
+            </div>
+          </section>
+          <section class="logger-player" aria-labelledby="logger-player-2">
+            <h3 id="logger-player-2" data-player-label="2">Player 2</h3>
+            <div class="logger-counter">
+              <h4>Rounds won</h4>
+              <div class="logger-counter-controls">
+                <button type="button" data-counter="player2_games" data-delta="-1" aria-label="Subtract rounds won for Player 2" disabled>&minus;</button>
+                <output data-score="player2_games">0</output>
+                <button type="button" data-counter="player2_games" data-delta="1" aria-label="Add rounds won for Player 2" disabled>+</button>
+              </div>
+            </div>
+            <div class="logger-counter">
+              <h4>Slaps won</h4>
+              <div class="logger-counter-controls">
+                <button type="button" data-counter="player2_slaps" data-delta="-1" aria-label="Subtract slaps won for Player 2" disabled>&minus;</button>
+                <output data-score="player2_slaps">0</output>
+                <button type="button" data-counter="player2_slaps" data-delta="1" aria-label="Add slaps won for Player 2" disabled>+</button>
+              </div>
+            </div>
+          </section>
+        </div>
+        <div class="logger-score-footer">
+          <p>Include the game-winning round before you finish.</p>
+          <div class="form-actions">
+            <button id="start-match" type="button" class="button button-primary">Start Match</button>
+            <button id="finish-match" type="button" class="button button-primary" hidden>Finish Match</button>
+            <button data-setup-back type="button" class="button button-secondary" data-next="setup">Back to setup</button>
+          </div>
+        </div>
+      </section>
+      <section class="logger-step" data-logger-step="review" hidden>
+        <h1 tabindex="-1">Review result</h1>
+        <p>Include the game-winning round in the totals, then select the winner.</p>
+        <p id="review-duration" hidden>Match duration <time data-match-clock>00:00</time></p>
+        <div id="live-scores" class="form-grid paired-scores" hidden>
+          <div class="score-column">
+            <h3 data-player-label="1">Player 1</h3>
+            <p>Rounds won <strong data-score="player1_games">0</strong></p>
+            <p>Slaps won <strong data-score="player1_slaps">0</strong></p>
+          </div>
+          <div class="score-column">
+            <h3 data-player-label="2">Player 2</h3>
+            <p>Rounds won <strong data-score="player2_games">0</strong></p>
+            <p>Slaps won <strong data-score="player2_slaps">0</strong></p>
+          </div>
+        </div>
+        <label class="form-field">Match winner
+          <select name="winner_side" required>
+            <option value="">Select the winner</option>
+            <option value="1">Player 1</option>
+            <option value="2">Player 2</option>
+          </select>
+        </label>
+
+        <div id="past-scores" class="form-grid paired-scores">
+        <div class="score-column">
+          <h3 data-player-label="1">Player 1</h3>
+          <label class="form-field">Rounds won<span class="sr-only"> by Player 1</span>
+            <input name="player1_games" type="number" min="0" max="10000" step="1" inputmode="numeric" required>
+          </label>
+          <label class="form-field">Slaps won<span class="sr-only"> by Player 1</span>
+            <input name="player1_slaps" type="number" min="0" max="10000" step="1" inputmode="numeric" required>
+          </label>
+        </div>
+        <div class="score-column">
+          <h3 data-player-label="2">Player 2</h3>
+          <label class="form-field">Rounds won<span class="sr-only"> by Player 2</span>
+            <input name="player2_games" type="number" min="0" max="10000" step="1" inputmode="numeric" required>
+          </label>
+          <label class="form-field">Slaps won<span class="sr-only"> by Player 2</span>
+            <input name="player2_slaps" type="number" min="0" max="10000" step="1" inputmode="numeric" required>
+          </label>
+        </div>
+        </div>
+        <details class="secondary-fields">
+          <summary>Discipline <span class="muted">(optional)</span></summary>
+          <div class="form-grid paired-scores">
+        <div class="score-column">
+          <h3 data-player-label="1">Player 1</h3>
+          <label class="form-field">Yellow cards<span class="sr-only"> by Player 1</span>
+            <input name="player1_yellow" type="number" min="0" max="10000" step="1" inputmode="numeric">
+          </label>
+          <label class="form-field">Red cards<span class="sr-only"> by Player 1</span>
+            <input name="player1_red" type="number" min="0" max="10000" step="1" inputmode="numeric">
+          </label>
+        </div>
+        <div class="score-column">
+          <h3 data-player-label="2">Player 2</h3>
+          <label class="form-field">Yellow cards<span class="sr-only"> by Player 2</span>
+            <input name="player2_yellow" type="number" min="0" max="10000" step="1" inputmode="numeric">
+          </label>
+          <label class="form-field">Red cards<span class="sr-only"> by Player 2</span>
+            <input name="player2_red" type="number" min="0" max="10000" step="1" inputmode="numeric">
+          </label>
+        </div>
+          </div>
+        </details>
+      </section>
+      <p id="match-status" class="status-message" tabindex="-1" role="status" hidden></p>
+      <div id="logger-submit-actions" class="form-actions" hidden>
+        <button id="submit-match" class="button button-primary" type="submit" disabled>Submit result</button>
+        <button id="review-back" type="button" class="button button-secondary">Back</button>
+        <button id="review-setup" type="button" class="button button-secondary" data-next="setup" hidden>Edit setup</button>
+        <a id="verify-legacy-save" class="button button-secondary" href="matchtable.html?fresh=1" hidden>Check match history</a>
+      </div>
+      <section class="logger-step" data-logger-step="receipt" hidden>
+        <h1 tabindex="-1">Result saved</h1>
+        <p id="logger-receipt-status" role="status"></p>
+        <p>Match ID <strong id="logger-receipt-id"></strong></p>
+        <div class="form-actions">
+          <a id="logger-result-link" href="matchtable.html" class="button button-primary">View result</a>
+          <a id="logger-competition-link" href="index.html#events" class="button button-secondary" hidden>Return to competition</a>
+          <button id="new-draft" class="button button-secondary" type="button">Log another match</button>
+        </div>
+      </section>
+    </form>
+    <noscript><p>Enable JavaScript to log a match.</p></noscript>
+  </main>
+</body>
+</html>

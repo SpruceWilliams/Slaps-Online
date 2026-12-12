@@ -63,9 +63,9 @@
       const item = element("li", null, "recent-match");
       const players = element("div", null, "recent-match-players");
       players.append(
-        playerLink(match.player1, match.player1_id),
+        playerLink(match.player1_label || match.player1, match.player1_id),
         element("span", score(match.player1_games) + "–" + score(match.player2_games), "match-score"),
-        playerLink(match.player2, match.player2_id)
+        playerLink(match.player2_label || match.player2, match.player2_id)
       );
       const details = [dateLabel(match.date), match.winner ? match.winner + " won" : "", match.competition_name,
         window.Slaps.stageLabel(match.stage)]
@@ -380,7 +380,8 @@
     try {
       const players = await loadDirectory();
       if (searchKey(query.value) !== term) return;
-      const found = players.filter(player => [player.name, ...(player.aliases || [])].some(name => searchKey(name).includes(term)));
+      const found = players.filter(player => [player.name, player.player_code || "", ...(player.aliases || [])]
+        .some(name => searchKey(name).includes(term)));
       playerStatus.textContent = found.length > 8
         ? "Showing 8 of " + found.length + " players. Type more to narrow the results."
         : found.length ? found.length + (found.length === 1 ? " player found." : " players found.") : "No matching players.";
@@ -389,7 +390,7 @@
         const playerCell = element("span", null, "player-cell");
         const flag = window.Slaps.flag(player.nationality || player.flag);
         if (flag) playerCell.append(flag);
-        playerCell.append(playerLink(player.name, player.id));
+        playerCell.append(playerLink(player.label || player.name, player.id));
         row.append(playerCell);
         row.append(element("span", directoryRating(player), "muted"));
         playerResults.append(row);

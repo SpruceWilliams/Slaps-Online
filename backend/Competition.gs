@@ -298,6 +298,7 @@ function slapsCompetitionView(event, rows, players, today) {
     format_rules: { group_count: event.group_count, qualify_per_group: event.qualify_per_group,
       win_points: event.win_points, loss_points: event.loss_points, tiebreak: event.tiebreak,
       match_rules: event.match_rules, third_place: event.third_place, elo_eligible: event.elo_eligible,
+      referee_required: event.referee_required === true || event.elo_eligible === true,
       scorecard, meetings_per_pair: meetings, seed_pairs: configuredPairs, first_round_seed_pairs: firstRoundSeedPairs },
     stats: { played: played.length, rated: played.filter(game => game.result.elo_applied).length,
       rounds: sum(['player1_games', 'player2_games']), slaps: sum(['player1_slaps', 'player2_slaps']) } };

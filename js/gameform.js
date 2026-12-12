@@ -63,6 +63,7 @@
   if (!form) return;
 
   const api = window.Slaps;
+  const isLogger = form.hasAttribute("data-logger");
   const matchStatus = document.getElementById("match-status");
   const directoryStatus = document.getElementById("directory-status");
   const retryDirectory = document.getElementById("retry-directory");
@@ -81,22 +82,38 @@
   const fixtureId = params.get("fixture");
   const fixtureEventId = params.get("competition");
   const fixtureMode = params.has("fixture");
-  if (legacy) document.getElementById("match-intro").textContent = "Record a friendly or a rated result.";
-  const draftKey = "slaps.match-draft.v1" + (legacy ? ":legacy" : "") + (fixtureMode ? ":" + fixtureEventId + ":" + fixtureId : "");
-  const savedDraft = readSession(draftKey) || {};
+  if (legacy && !isLogger) document.getElementById("match-intro").textContent = "Record a friendly or a rated result.";
+  const draftKey = (isLogger ? "slaps.logger.v1:" + window.API?.BASE : "slaps.match-draft.v1" + (legacy ? ":legacy" : "")) +
+    (fixtureMode ? ":" + fixtureEventId + ":" + fixtureId : "");
+  function readDraft() {
+    try { return isLogger ? JSON.parse(localStorage.getItem(draftKey)) : readSession(draftKey); }
+    catch { return null; }
+  }
+  function writeDraft(value) {
+    if (!isLogger) return writeSession(draftKey, value);
+    try {
+      if (value === null) localStorage.removeItem(draftKey);
+      else localStorage.setItem(draftKey, JSON.stringify(value));
+      return true;
+    } catch { return false; }
+  }
+  const savedDraft = readDraft() || {};
+  let logger;
+  let confirmed = savedDraft.confirmed || null;
   const pickers = [];
   let knownPlayers = [];
   let competitions = [];
   let competitionsLoading = true;
   let competitionsFailed = false;
   let confirmedNewCompetition = savedDraft.confirmedNewCompetition || "";
-  let fixture = null;
-  let fixtureEvent = null;
+  const previousFixture = isLogger && savedDraft.fixture?.match?.id === fixtureId ? savedDraft.fixture : null;
+  let fixture = previousFixture?.match || null;
+  let fixtureEvent = previousFixture?.event || null;
   let directoryLoading = true;
   let directoryFailed = false;
   let attempt = savedDraft.attempt || null;
   let submitting = false;
-  let completed = false;
+  let completed = Boolean(confirmed);
   let recording = {};
 
   function supports(feature) {
@@ -121,7 +138,9 @@
     if (!attempt && !completed && !submitting) {
       updateMatchType();
       pickers.forEach(picker => picker.updateMode());
+      if (isLogger && !supports("match_logger")) showStatus("Match logging is temporarily unavailable. Your draft is kept.");
     }
+    updateButton();
   }
 
   function makeId() {
@@ -163,8 +182,12 @@
     const fields = Object.fromEntries(Array.from(form.elements)
       .filter(control => control.name)
       .map(control => [control.name, control.value]));
-    return writeSession(draftKey, { id: submissionId, fields, attempt, confirmedNewCompetition,
-      players: pickers.map(picker => picker.snapshot()) });
+    const fixtureDraft = isLogger && fixture && fixtureEvent ? { match: fixture, event: {
+      id: fixtureEvent.id, name: fixtureEvent.name, date: fixtureEvent.date, as_of: fixtureEvent.as_of,
+      format_rules: fixtureEvent.format_rules, elo_eligible: fixtureEvent.elo_eligible
+    } } : null;
+    return writeDraft({ id: submissionId, fields, attempt, confirmed, logger: logger?.state || savedDraft.logger,
+      confirmedNewCompetition, players: pickers.map(picker => picker.snapshot()), fixture: fixtureDraft });
   }
 
   function showStatus(message, kind = "info", focus = false) {
@@ -175,7 +198,8 @@
   }
 
   function updateButton() {
-    submit.disabled = submitting || completed || (fixtureMode && !fixture && !attempt);
+    submit.disabled = submitting || completed || (fixtureMode && !fixture && !attempt) ||
+      (isLogger && !attempt && !supports("match_logger"));
     submit.textContent = submitting ? "Saving result…" : attempt && retryable(attempt) ? "Retry same result" : "Submit result";
   }
 
@@ -197,15 +221,20 @@
     showStatus("The save could not be confirmed. Check match history before starting another draft.", "error", true);
   }
 
+  function playerLabels() {
+    const names = pickers.map((picker, index) => picker.displayName() || "Player " + (index + 1));
+    return names.length === 2 && sameName(names[0], names[1]) ? names.map((name, index) => `${name} · Player ${index + 1}`) : names;
+  }
+
   function changes() {
-    for (const [index, picker] of pickers.entries()) {
-      const name = picker.displayName() || "Player " + (index + 1);
+    for (const [index, name] of playerLabels().entries()) {
       winner.options[index + 1].textContent = name;
       for (const label of form.querySelectorAll('[data-player-label="' + (index + 1) + '"]')) {
         label.textContent = name;
       }
     }
-    storeDraft();
+    logger?.update();
+    if (isLogger || !completed) storeDraft();
   }
 
   function createSuggestions(search, options, getItems, choose, noMatches) {
@@ -315,14 +344,17 @@
       name.disabled = !adding;
       nationality.hidden = nationalityLabel.hidden = !supports("nationality");
       nationality.disabled = !adding || nationality.hidden;
-      toggle.textContent = adding ? "Choose an existing player" : "Add new player";
+      const query = searchKey(search.value);
+      const matchesName = query && knownPlayers.some(player => [player.name, ...(player.aliases || [])]
+        .some(value => searchKey(value) === query));
+      toggle.textContent = adding ? "Choose an existing player" : matchesName ? "Not you? Add a new player" : "Add a new player";
       toggle.setAttribute("aria-expanded", String(adding));
       suggestions.close();
     }
 
     function choose(player) {
       selected = player;
-      search.value = player.name;
+      search.value = player.label || player.name;
       clearError();
       changes();
     }
@@ -330,20 +362,21 @@
     const suggestions = createSuggestions(search, options, () => {
       if (adding || selected || directoryLoading || directoryFailed || attempt) return null;
       const query = searchKey(search.value);
-      return knownPlayers.filter(player => [player.name, ...(player.aliases || [])]
+      return knownPlayers.filter(player => [player.name, player.player_code || "", player.nickname || "", ...(player.aliases || [])]
         .some(name => searchKey(name).includes(query))).slice(0, 8);
     }, choose, "No matching players");
 
     search.addEventListener("input", () => {
       selected = null;
       clearError();
+      updateMode();
       suggestions.render();
       changes();
     });
     toggle.addEventListener("click", () => {
       adding = !adding;
       clearError();
-      if (adding && !name.value && !selected) name.value = search.value;
+      if (adding) name.value = selected?.name || search.value;
       updateMode();
       (adding ? name : search).focus();
       changes();
@@ -358,6 +391,14 @@
     return {
       updateMode,
       refresh() {
+        if (selected && !fixed && !attempt) {
+          const current = knownPlayers.find(player => player.id === selected.id || player.ledger_name === selected.id);
+          if (current) {
+            selected = current;
+            search.value = current.label;
+          }
+        }
+        updateMode();
         if (document.activeElement === search && !selected) suggestions.render();
       },
       lockPlayer(player) {
@@ -366,7 +407,7 @@
         choose(player);
         updateMode();
       },
-      displayName: () => adding ? name.value.trim() : selected?.name,
+      displayName: () => adding ? name.value.trim() : selected?.label || selected?.name,
       snapshot: () => ({ selected, adding, query: search.value, name: name.value, nationality: nationality.value }),
       submitted() {
         if (adding) {
@@ -376,7 +417,8 @@
             return null;
           }
           const entered = name.value.trim();
-          if (knownPlayers.some(player => [player.name, ...(player.aliases || [])].some(existing => sameName(existing, entered)))) {
+          if (!supports("player_identities") && knownPlayers.some(player =>
+            [player.name, ...(player.aliases || [])].some(existing => sameName(existing, entered)))) {
             name.setCustomValidity("This name already belongs to a player. Choose the existing player.");
             name.reportValidity();
             return null;
@@ -388,13 +430,20 @@
           search.reportValidity();
           return null;
         }
-        return { playerId: selected.id };
+        return { playerId: selected.id, playerName: selected.ledger_name || selected.name };
       }
     };
   }
 
   function updateMatchType() {
     const controls = form.elements;
+    if (isLogger && !fixtureMode) {
+      const hasReferee = Boolean(controls.referee.value.trim());
+      if (!hasReferee) controls.match_type.value = "friendly";
+      else if (controls.match_type.value === "friendly") controls.match_type.value = "headtohead";
+      controls.match_type.querySelector('option[value="friendly"]').hidden = hasReferee;
+      document.getElementById("logger-type-field").hidden = !hasReferee;
+    }
     const type = controls.match_type.value;
     const manualTournament = supports("stage") && !fixtureMode && type === "tournament";
     const hasRating = fixtureMode ? !fixtureEvent || (fixtureEvent.elo_eligible ?? fixtureEvent.format_rules?.elo_eligible) !== false : type !== "friendly";
@@ -406,10 +455,13 @@
       controls.match_type.querySelector('option[value="tournament"]').textContent =
         hasRating ? "Tournament (rated)" : "Tournament (unrated)";
     }
-    ratedFields.hidden = fixtureMode && !hasRating;
-    refereeField.hidden = !hasRating;
-    controls.referee.disabled = !hasRating;
-    controls.referee.required = hasRating;
+    const needsReferee = hasRating || (fixtureMode && fixtureEvent?.format_rules?.referee_required === true);
+    ratedFields.hidden = !isLogger && fixtureMode && !needsReferee;
+    refereeField.hidden = !isLogger && !needsReferee;
+    controls.referee.disabled = !isLogger && !needsReferee;
+    controls.referee.required = isLogger && !fixtureMode ? false : needsReferee;
+    const optionalReferee = document.getElementById("referee-optional");
+    if (optionalReferee) optionalReferee.hidden = controls.referee.required;
     competitionField.hidden = fixtureMode;
     competitionInput.disabled = fixtureMode;
     competitionInput.required = !fixtureMode && (type !== "friendly" || !supports("blank_friendly_competition"));
@@ -425,6 +477,8 @@
       const data = await api.get("player_directory");
       if (!Array.isArray(data)) throw new Error("Invalid player directory.");
       knownPlayers = data.filter(player => player.id && typeof player.name === "string" && !player.archived)
+        .map(player => ({ ...player, label: [player.name, player.nickname, api.countryName(player.nationality), player.player_code]
+          .filter(Boolean).join(" · ") }))
         .sort((first, second) => first.name.localeCompare(second.name));
       directoryStatus.textContent = "";
     } catch {
@@ -434,6 +488,7 @@
     } finally {
       directoryLoading = false;
       pickers.forEach(picker => picker.refresh());
+      changes();
     }
   }
 
@@ -549,6 +604,49 @@
     }
   }
 
+  function showFixture(event, selected) {
+    document.getElementById("fixture-context").hidden = false;
+    const title = document.getElementById("fixture-title");
+    const state = document.getElementById("fixture-status");
+    const back = document.getElementById("back-to-competition");
+    fixtureEvent = event;
+    title.textContent = event.name;
+    if (event.id) back.href = competitionUrl(event.id);
+    const stage = selected.stage || { group: "league", knockout: "knockout", third_place: "third_place" }[selected.phase];
+    const stageLabel = api.stageLabel(stage);
+    const fixtureStage = document.getElementById("fixture-stage");
+    if (stageLabel) {
+      fixtureStage.querySelector("strong").textContent = stageLabel;
+      fixtureStage.hidden = false;
+    }
+    if (selected.status !== "ready" || !selected.player1_id || !selected.player2_id) {
+      fixture = null;
+      state.textContent = attempt ? "Retry this draft to check its receipt." :
+        "This fixture is closed for result entry. Check its status on the competition page.";
+      return;
+    }
+    fixture = selected;
+    state.textContent = [selected.label, selected.player1 + " vs " + selected.player2].filter(Boolean).join(" · ");
+    const controls = form.elements;
+    controls.match_type.value = "tournament";
+    controls.event_id.value = event.id;
+    if (isLogger) {
+      controls.date.min = event.date || "";
+      controls.date.max = event.as_of || "";
+    }
+    competitionInput.value = event.name;
+    for (const [index, picker] of pickers.entries()) {
+      const side = "player" + (index + 1);
+      picker.lockPlayer({ id: selected[side + "_profile_id"] || selected[side + "_id"],
+        ledger_name: selected[side], name: selected[side + "_display_name"] || selected[side],
+        label: [selected[side + "_display_name"] || selected[side], selected[side + "_code"]].filter(Boolean).join(" · ") });
+    }
+    updateMatchType();
+    if (attempt) lockDraft(true);
+    form.hidden = false;
+    storeDraft();
+  }
+
   async function loadFixture() {
     document.getElementById("fixture-context").hidden = false;
     const title = document.getElementById("fixture-title");
@@ -564,44 +662,18 @@
       const event = await api.get("competition", { competition: fixtureEventId });
       const selected = event?.fixtures?.find(item => String(item.id) === fixtureId);
       if (!selected) throw new Error("That fixture is unavailable. Choose a match from the competition page.");
-      fixtureEvent = event;
-      title.textContent = event.name;
-      const stage = selected.stage || { group: "league", knockout: "knockout", third_place: "third_place" }[selected.phase];
-      const stageLabel = api.stageLabel(stage);
-      const fixtureStage = document.getElementById("fixture-stage");
-      if (stageLabel) {
-        fixtureStage.querySelector("strong").textContent = stageLabel;
-        fixtureStage.hidden = false;
-      }
       if (!legacy && event.format_rules?.scorecard) {
+        title.textContent = event.name;
         state.textContent = event.format_rules.elo_eligible
           ? "Record this result on the public scorecard. Enter the referee’s name and Elo updates as soon as the result is saved."
           : "Record this result on the public competition scorecard.";
         back.textContent = "Open competition scorecard";
         return;
       }
-      if (selected.status !== "ready" || !selected.player1_id || !selected.player2_id) {
-        state.textContent = attempt ? "Retry this draft to check its receipt." :
-          "This fixture is not open for result entry. Review its status on the competition page.";
-        return;
-      }
-      fixture = selected;
-      state.textContent = [selected.label, selected.player1 + " vs " + selected.player2].filter(Boolean).join(" · ");
-      const controls = form.elements;
-      controls.match_type.value = "tournament";
-      controls.event_id.value = event.id;
-      competitionInput.value = event.name;
-      for (const [index, picker] of pickers.entries()) {
-        const side = "player" + (index + 1);
-        picker.lockPlayer({ id: selected[side + "_id"], name: selected[side] });
-      }
-      updateMatchType();
-      if (attempt) lockDraft(true);
-      form.hidden = false;
-      storeDraft();
+      showFixture(event, selected);
     } catch (error) {
-      title.textContent = "Competition fixture";
-      state.textContent = error.message;
+      title.textContent = fixtureEvent?.name || "Competition fixture";
+      state.textContent = fixture ? "The scorecard could not refresh. You can continue scoring and reconnect before saving." : error.message;
     } finally {
       updateButton();
     }
@@ -644,35 +716,55 @@
     return { event_id: "", competition_name: name };
   }
 
-  function newPayload() {
+  function selectedSetup() {
+    if (isLogger && fixtureMode && !fixture) return null;
     const player1 = pickers[0].submitted();
     if (!player1) return null;
     const player2 = pickers[1].submitted();
     if (!player2) return null;
-    const first = pickers[0].displayName();
-    const second = pickers[1].displayName();
-    if (player1.playerId && player2.playerId ? player1.playerId === player2.playerId : sameName(first, second)) {
+    const first = player1.playerName || player1.newPlayer?.name;
+    const second = player2.playerName || player2.newPlayer?.name;
+    if (player1.playerId && player2.playerId ? player1.playerId === player2.playerId :
+      !supports("player_identities") && sameName(first, second)) {
       showStatus("Choose two different players.", "error", true);
       return null;
     }
-    const fields = form.elements;
-    const matchType = fields.match_type.value;
     const competition = competitionPayload();
     if (!competition) return null;
+    return { players: [player1, player2], competition };
+  }
+
+  function newPayload() {
+    const setup = selectedSetup();
+    if (!setup) return null;
+    const fields = form.elements;
+    const matchType = fields.match_type.value;
     const payload = {
       submission_id: submissionId,
       date: fields.date.value,
       match_type: matchType,
       winner_side: Number(fields.winner_side.value),
       referee: fields.referee.disabled ? "" : fields.referee.value.trim(),
-      ...competition
+      ...setup.competition
     };
     if (legacy && supports("atomic_results")) payload.slaps_result_api = 1;
+    if (legacy && supports("player_identities")) payload.slaps_player_ids = 1;
+    if (isLogger) {
+      payload.slaps_match_logger = true;
+      if (logger.state.mode === "live") payload.duration_seconds = logger.elapsed();
+    }
     if (supports("stage") && !fixtureMode && matchType === "tournament") payload.stage = fields.stage.value;
-    for (const [index, player] of [player1, player2].entries()) {
+    for (const [index, player] of setup.players.entries()) {
       const side = index + 1;
-      if (player.playerId) payload["player" + side + "_id"] = player.playerId;
-      else payload["new_player" + side] = player.newPlayer;
+      if (player.playerId) {
+        const durable = /^p-[a-f0-9-]{36}$/.test(player.playerId);
+        if (payload.slaps_player_ids && !durable && !fixtureMode) {
+          showStatus("Choose the players again to use their current profiles.", "error", true);
+          return null;
+        }
+        if (!payload.slaps_player_ids || durable) payload["player" + side + "_id"] = legacy && !payload.slaps_player_ids ?
+          player.playerName : player.playerId;
+      } else payload["new_player" + side] = player.newPlayer;
       if (legacy && fixtureMode) payload["player" + side + "_name"] = fixture["player" + side];
       for (const metric of ["games", "slaps", "yellow", "red"]) {
         const key = "player" + side + "_" + metric;
@@ -685,7 +777,7 @@
   for (const [key, value] of Object.entries(savedDraft.fields || {})) {
     if (form.elements.namedItem(key)) form.elements.namedItem(key).value = value;
   }
-  if (!form.elements.date.value) form.elements.date.value = localDate();
+  if (!form.elements.date.value || (isLogger && savedDraft.logger?.step === "landing")) form.elements.date.value = localDate();
   for (const [index, element] of Array.from(form.querySelectorAll(".player-picker")).entries()) {
     pickers.push(createPicker(element, savedDraft.players?.[index]));
   }
@@ -703,13 +795,14 @@
     competitionSuggestions.render();
   });
   newDraft.addEventListener("click", () => {
-    writeSession(draftKey, null);
+    writeDraft(null);
     window.location.reload();
   });
 
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (submitting || completed) return;
+    if (isLogger && !attempt && (!supports("match_logger") || !logger.validateReview())) return;
     const retrying = Boolean(attempt);
     const payload = attempt || newPayload();
     if (!payload) return;
@@ -718,13 +811,15 @@
     const saved = storeDraft();
     submitting = true;
     lockDraft(true);
+    if (isLogger) logger.lock(true);
     updateButton();
     showStatus("Saving your result…");
 
     try {
       if (legacy && retrying) {
         await readRecordingSupport();
-        if (!supports("atomic_results") || (payload.fixture_id && !supports("fixture_scoring"))) {
+        if (!supports("atomic_results") || (payload.slaps_player_ids && !supports("player_identities")) ||
+          (payload.fixture_id && !supports("fixture_scoring"))) {
           showStatus("Safe retry is unavailable right now. Keep this draft and retry when the results service reconnects.", "error", true);
           return;
         }
@@ -736,7 +831,14 @@
       }
       const resultReceipt = { id: matchId, status: result.status, competitionId: payload.fixture_id ? payload.event_id : "" };
       completed = true;
-      writeSession(draftKey, null);
+      if (isLogger) {
+        confirmed = resultReceipt;
+        attempt = null;
+        storeDraft();
+        showLoggerReceipt();
+        return;
+      }
+      writeDraft(null);
       if (writeSession(receiptKey, resultReceipt)) {
         window.location.assign("submitted.html?" + new URLSearchParams({ v: "match-recording-1", matchId }));
       } else {
@@ -747,12 +849,14 @@
         completed = true;
         newDraft.disabled = false;
         newDraft.hidden = false;
+        if (isLogger) document.getElementById("logger-submit-actions").append(newDraft);
         document.getElementById("verify-legacy-save").hidden = false;
         showStatus("This draft already belongs to a different result. Check match history before starting again.", "error", true);
       } else if (error.code === "legacy_invalid_form" ||
         (error.details?.success === false && !["unavailable", "server_error", "save_unconfirmed"].includes(error.code))) {
         attempt = null;
         lockDraft(false);
+        if (isLogger) logger.lock(false);
         showStatus(error.message, "error", true);
       } else if (!retryable(payload)) {
         stopUnconfirmedLegacySave();
@@ -767,20 +871,52 @@
     }
   });
 
+  function showLoggerReceipt() {
+    logger.receipt(confirmed, describeResult(confirmed));
+    updateButton();
+  }
+
+  if (isLogger) {
+    logger = window.createSlapsMatchLogger(form, savedDraft.logger, {
+      change: storeDraft, status: showStatus,
+      setup: () => {
+        updateMatchType();
+        if (!selectedSetup()) return false;
+        return Array.from(form.querySelectorAll('[data-logger-step="setup"] :is(input, select)')).every(field => field.reportValidity());
+      },
+      playerLabel: side => playerLabels()[side - 1]
+    });
+    form.elements.referee.addEventListener("input", updateMatchType);
+    if (confirmed) {
+      showLoggerReceipt();
+      return;
+    }
+  }
   updateMatchType();
   changes();
   if (attempt) {
     lockDraft(true);
+    if (isLogger) logger.lock(true);
     if (!retryable(attempt)) stopUnconfirmedLegacySave();
     else showStatus("This draft may already be saved. Retry it to check for an existing receipt.");
   }
   updateButton();
   if (fixtureMode) {
-    form.hidden = !attempt;
+    form.hidden = !attempt && !fixture;
+    if (fixture) showFixture(fixtureEvent, fixture);
     void loadFixture();
   } else {
     void loadRecordingSupport();
     void loadDirectory();
     void loadCompetitions();
   }
+  if (isLogger) window.addEventListener("online", () => {
+    if (completed) return;
+    if (fixtureMode) void loadFixture();
+    else {
+      void loadRecordingSupport();
+      if (directoryFailed) void loadDirectory();
+      if (competitionsFailed) void loadCompetitions();
+    }
+  });
 })();

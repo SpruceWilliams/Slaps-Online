@@ -1,5 +1,5 @@
 function slapsLegacyEloKey(value) {
-  return String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return String(value || '').trim().normalize('NFC').toLowerCase().replace(/\s+/g, ' ');
 }
 
 // The original ISF deployment (version 27) scores in submission ID order.

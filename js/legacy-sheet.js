@@ -11,6 +11,9 @@ export const readSlapsLegacySheet = (function () {
   const directoryColumns = [['kind', 'string'], ['name', 'string'], ['nationality', 'string'], ['aliases', 'string']];
   const stageColumn = ['stage', 'string', 'Y'];
   const playedDateColumn = ['played_date', 'string', 'Z'];
+  const identityColumns = [matchColumns[0], ['player1_id', 'string', 'AA'], ['player2_id', 'string', 'AB'],
+    ['winner_id', 'string', 'AC'], ['duration_seconds', 'number', 'AD'], ['competition_id', 'string', 'AE'],
+    ['identity_review', 'string', 'AF']];
   const key = value => value.trim().toLowerCase().replace(/\s+/g, ' ');
 
   function requireValue(condition) {
@@ -85,7 +88,8 @@ export const readSlapsLegacySheet = (function () {
 
   async function readMatches(read, usePlayedDate) {
     const letters = matchColumns.map((_, i) => String.fromCharCode(65 + i)).join(',');
-    const [rows, stage] = await Promise.all([selectMatches(read, 'A:W', matchColumns, letters, usePlayedDate), hasStage(read)]);
+    const [rows, stage, identities] = await Promise.all([selectMatches(read, 'A:W', matchColumns, letters, usePlayedDate),
+      hasStage(read), readIdentityColumns(read)]);
     const ids = new Set();
     requireValue(rows.length > 0);
     for (const row of rows) {
@@ -110,7 +114,18 @@ export const readSlapsLegacySheet = (function () {
       requireValue(extra.length === rows.length && byId.size === rows.length && rows.every(row => byId.has(row.match_id)));
       for (const row of rows) row.stage = byId.get(row.match_id);
     }
+    if (identities) {
+      const byId = new Map(identities.map(row => [row.match_id, row]));
+      requireValue(byId.size === rows.length && rows.every(row => byId.has(row.match_id)));
+      for (const row of rows) Object.assign(row, byId.get(row.match_id));
+    }
     return rows;
+  }
+
+  async function readIdentityColumns(read) {
+    const data = await read('matches', 'A:AF', 'select A,AA,AB,AC,AD,AE,AF');
+    if (data.table?.cols?.[1]?.label !== 'player1_id') return null;
+    return select(data, identityColumns);
   }
 
   async function readRatings(read) {
@@ -148,12 +163,16 @@ export const readSlapsLegacySheet = (function () {
       const normalized = row.kind + ':' + key(row.name);
       const saved = row.aliases ? JSON.parse(row.aliases) : [];
       const aliases = Array.isArray(saved) ? saved : saved?.aliases;
-      const settings = Array.isArray(saved) ? {} : row.kind === 'player' ? { archived: saved?.archived } :
+      const playerId = /^p-[a-f0-9-]{36}$/.test(saved?.player_id || '') && /^[A-F0-9]{8}$/.test(saved?.player_code || '') &&
+        typeof saved?.display_name === 'string';
+      const settings = Array.isArray(saved) ? {} : row.kind === 'player' ? { archived: saved?.archived,
+        ...(playerId ? { player_id: saved.player_id, player_code: saved.player_code, display_name: saved.display_name,
+          nickname: saved.nickname, previous_ids: saved.previous_ids } : {}) } :
         { format: saved?.format, world_championship: saved?.world_championship };
       requireValue(['player', 'competition'].includes(row.kind) && key(row.name) && !names.has(normalized) &&
         (row.nationality === '' || /^[A-Z]{2}$/.test(row.nationality)) &&
         Array.isArray(aliases) && aliases.every(alias => typeof alias === 'string') && (Array.isArray(saved) ||
-          (row.kind === 'player' && settings.archived === true) ||
+          (row.kind === 'player' && (settings.archived === true || playerId)) ||
           (row.kind === 'competition' && ['league', 'league_knockout'].includes(settings.format) &&
             typeof settings.world_championship === 'boolean' && (settings.format === 'league_knockout' || !settings.world_championship))));
       names.add(normalized);
