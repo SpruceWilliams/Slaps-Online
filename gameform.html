@@ -7,10 +7,10 @@
   <link rel="icon" href="favicon.png" type="image/png" sizes="96x96">
   <link rel="stylesheet" href="styles.css?v=public-audit-1">
   <link rel="stylesheet" href="forms.css?v=match-recording-1">
-  <link rel="stylesheet" href="gameform.css?v=scoreboard-1">
+  <link rel="stylesheet" href="gameform.css?v=scoreboard-2">
   <script src="js/config.js?v=managed-release-1" defer></script>
   <script src="js/api.js?v=form-details-1" defer></script>
-  <script src="js/gameform.js?v=scoreboard-1" defer></script>
+  <script src="js/gameform.js?v=scoreboard-2" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -35,12 +35,18 @@
       <p id="fixture-stage" class="muted" hidden>Tournament stage <strong></strong></p>
       <a id="back-to-competition" class="link-soft" href="index.html#events">← Competition</a>
     </aside>
-    <form id="match-form" class="match-form" method="post">
+    <form id="match-form" class="match-form card rankings-card" method="post" autocomplete="off">
+      <div class="rankings-heading match-title">
+        <h1>Record a match</h1>
+        <button id="reset-match" type="button" class="button">
+          <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 4v6h6M3 10a9 9 0 1 1 2 8"/>
+          </svg>
+          Reset
+        </button>
+        <p>Type a score or use the + and − buttons.</p>
+      </div>
       <div class="match-heading">
-        <div class="match-title">
-          <h1>Record a match</h1>
-          <p class="muted">Type the scores or use the + and − buttons.</p>
-        </div>
         <label class="form-field">Match type
           <select name="match_type">
             <option value="friendly">Friendly (unrated)</option>
@@ -167,19 +173,19 @@
         <div class="score-column">
           <h3 data-player-label="1">Player 1</h3>
           <label class="form-field">Yellow cards<span class="sr-only"> by Player 1</span>
-            <input name="player1_yellow" type="number" min="0" max="10000" step="1" inputmode="numeric">
+            <input name="player1_yellow" type="number" min="0" max="10000" step="1" inputmode="numeric" value="0">
           </label>
           <label class="form-field">Red cards<span class="sr-only"> by Player 1</span>
-            <input name="player1_red" type="number" min="0" max="10000" step="1" inputmode="numeric">
+            <input name="player1_red" type="number" min="0" max="10000" step="1" inputmode="numeric" value="0">
           </label>
         </div>
         <div class="score-column">
           <h3 data-player-label="2">Player 2</h3>
           <label class="form-field">Yellow cards<span class="sr-only"> by Player 2</span>
-            <input name="player2_yellow" type="number" min="0" max="10000" step="1" inputmode="numeric">
+            <input name="player2_yellow" type="number" min="0" max="10000" step="1" inputmode="numeric" value="0">
           </label>
           <label class="form-field">Red cards<span class="sr-only"> by Player 2</span>
-            <input name="player2_red" type="number" min="0" max="10000" step="1" inputmode="numeric">
+            <input name="player2_red" type="number" min="0" max="10000" step="1" inputmode="numeric" value="0">
           </label>
         </div>
           </div>
@@ -187,13 +193,13 @@
         <p id="match-status" class="status-message" tabindex="-1" role="status" hidden></p>
         <div class="form-actions">
           <p id="winning-round">Remember to include the winning round.</p>
-          <button id="submit-match" type="submit" aria-describedby="winning-round" disabled>Finish match</button>
+          <button id="submit-match" class="button button-primary" type="submit" aria-describedby="winning-round" disabled>Finish match</button>
           <button id="new-draft" class="button button-secondary" type="button" hidden>Start another draft</button>
           <a id="verify-legacy-save" class="button button-secondary" href="matchtable.html?v=legacy-rankings-2&amp;fresh=1" hidden>Check match history</a>
         </div>
       </div>
-      <a class="link-soft back-link" href="index.html">← Back to rankings</a>
     </form>
+    <a class="link-soft back-link" href="index.html">← Back to rankings</a>
     <noscript><p>Enable JavaScript to record a match.</p></noscript>
   </main>
 </body>

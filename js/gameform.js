@@ -67,6 +67,8 @@
   const directoryStatus = document.getElementById("directory-status");
   const retryDirectory = document.getElementById("retry-directory");
   const submit = document.getElementById("submit-match");
+  const reset = document.getElementById("reset-match");
+  const scoreInputs = form.querySelectorAll('input[type="number"]');
   const newDraft = document.getElementById("new-draft");
   const competitionField = document.getElementById("competition-field");
   const competitionInput = form.elements.competition_name;
@@ -82,7 +84,11 @@
   const fixtureEventId = params.get("competition");
   const fixtureMode = params.has("fixture");
   const draftKey = "slaps.match-draft.v1" + (legacy ? ":legacy" : "") + (fixtureMode ? ":" + fixtureEventId + ":" + fixtureId : "");
-  const savedDraft = readSession(draftKey) || {};
+  // A new visit starts a new match. Refresh and Back recover the current one.
+  // Never discard a result that may already have reached the server.
+  const previousDraft = readSession(draftKey) || {};
+  const freshVisit = performance.getEntriesByType("navigation")[0]?.type === "navigate";
+  const savedDraft = freshVisit && !previousDraft.attempt ? {} : previousDraft;
   const pickers = [];
   let knownPlayers = [];
   let competitions = [];
@@ -130,7 +136,7 @@
     ).join("");
   }
 
-  const submissionId = savedDraft.id || makeId();
+  let submissionId = savedDraft.id || makeId();
 
   function localDate() {
     const now = new Date();
@@ -207,25 +213,28 @@
     storeDraft();
   }
 
+  function fitNumber(input) {
+    input.dataset.digits = input.value.length;
+  }
+
   function setUpCounter(counter) {
     const input = counter.querySelector("input");
     const side = counter.closest(".board-side").dataset.side;
     const metric = input.name.endsWith("_games") ? "rounds" : "slaps";
-    const fitNumber = () => { input.dataset.digits = input.value.length; };
-    fitNumber();
-    input.addEventListener("input", fitNumber);
-    input.addEventListener("focus", () => input.select());
+    fitNumber(input);
+    input.addEventListener("input", () => fitNumber(input));
 
     function stepButton(step) {
       const button = document.createElement("button");
       button.type = "button";
+      if (step > 0) button.className = "button-primary";
       button.dataset.step = step;
       button.textContent = step > 0 ? "+" : "−";
       const action = step > 0 ? "Increase" : "Decrease";
       button.setAttribute("aria-label", action + " " + metric + " for Player " + side);
       button.addEventListener("click", () => {
         input.stepUp(step);
-        fitNumber();
+        fitNumber(input);
         storeDraft();
         const player = pickers[side - 1].displayName() || "Player " + side;
         document.getElementById("score-update").textContent = player + ", " + input.value + " " + metric;
@@ -386,6 +395,14 @@
     updateMode();
     return {
       updateMode,
+      reset() {
+        if (fixed) return;
+        selected = null;
+        adding = false;
+        search.value = name.value = nationality.value = "";
+        clearError();
+        updateMode();
+      },
       refresh() {
         if (document.activeElement === search && !selected) suggestions.render();
       },
@@ -715,10 +732,29 @@
     if (form.elements.namedItem(key)) form.elements.namedItem(key).value = value;
   }
   if (!form.elements.date.value) form.elements.date.value = localDate();
+  for (const input of scoreInputs) {
+    if (!input.value) input.value = input.defaultValue;
+    input.addEventListener("focus", () => input.select());
+  }
   for (const [index, element] of Array.from(form.querySelectorAll(".player-picker")).entries()) {
     pickers.push(createPicker(element, savedDraft.players?.[index]));
   }
   form.querySelectorAll(".counter").forEach(setUpCounter);
+  if (fixtureMode) reset.textContent = "Reset scores";
+  reset.addEventListener("click", () => {
+    if (attempt || submitting || completed) return;
+    submissionId = makeId();
+    pickers.forEach(picker => picker.reset());
+    if (!fixtureMode) form.elements.referee.value = "";
+    winner.value = "";
+    for (const input of scoreInputs) {
+      input.value = input.defaultValue;
+      fitNumber(input);
+    }
+    showStatus("");
+    changes();
+    document.getElementById("score-update").textContent = fixtureMode ? "Scores reset." : "Players and scores reset.";
+  });
   form.addEventListener("input", storeDraft);
   form.addEventListener("change", () => {
     if (!attempt) updateMatchType();
