@@ -6,7 +6,7 @@ export const readSlapsLegacySheet = (function () {
   const matchColumns = matchNames.map(name => [name, name === 'date' ? 'date' :
     name === 'elo_applied' ? 'boolean' : matchText.has(name) ? 'string' : 'number']);
   const ratingColumns = [['player_name', 'string'], ['elo', 'number'], ['games_played', 'number'], ['flag', 'string']];
-  const activityColumns = [0, 1, 2, 3, 4, 16].map(index =>
+  const activityColumns = [0, 1, 2, 3, 4, 5, 6, 16].map(index =>
     [...matchColumns[index], String.fromCharCode(65 + index)]);
   const directoryColumns = [['kind', 'string'], ['name', 'string'], ['nationality', 'string'], ['aliases', 'string']];
   const stageColumn = ['stage', 'string', 'Y'];

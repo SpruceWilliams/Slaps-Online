@@ -81,7 +81,6 @@
   const fixtureId = params.get("fixture");
   const fixtureEventId = params.get("competition");
   const fixtureMode = params.has("fixture");
-  if (legacy) document.getElementById("match-intro").textContent = "Record a friendly or a rated result.";
   const draftKey = "slaps.match-draft.v1" + (legacy ? ":legacy" : "") + (fixtureMode ? ":" + fixtureEventId + ":" + fixtureId : "");
   const savedDraft = readSession(draftKey) || {};
   const pickers = [];
@@ -176,7 +175,7 @@
 
   function updateButton() {
     submit.disabled = submitting || completed || (fixtureMode && !fixture && !attempt);
-    submit.textContent = submitting ? "Saving result…" : attempt && retryable(attempt) ? "Retry same result" : "Submit result";
+    submit.textContent = submitting ? "Saving result…" : attempt && retryable(attempt) ? "Retry same result" : "Finish match";
   }
 
   function lockDraft(locked) {
@@ -206,6 +205,36 @@
       }
     }
     storeDraft();
+  }
+
+  function setUpCounter(counter) {
+    const input = counter.querySelector("input");
+    const side = counter.closest(".board-side").dataset.side;
+    const metric = input.name.endsWith("_games") ? "rounds" : "slaps";
+    const fitNumber = () => { input.dataset.digits = input.value.length; };
+    fitNumber();
+    input.addEventListener("input", fitNumber);
+    input.addEventListener("focus", () => input.select());
+
+    function stepButton(step) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.step = step;
+      button.textContent = step > 0 ? "+" : "−";
+      const action = step > 0 ? "Increase" : "Decrease";
+      button.setAttribute("aria-label", action + " " + metric + " for Player " + side);
+      button.addEventListener("click", () => {
+        input.stepUp(step);
+        fitNumber();
+        storeDraft();
+        const player = pickers[side - 1].displayName() || "Player " + side;
+        document.getElementById("score-update").textContent = player + ", " + input.value + " " + metric;
+      });
+      return button;
+    }
+
+    counter.prepend(stepButton(-1));
+    counter.append(stepButton(1));
   }
 
   function createSuggestions(search, options, getItems, choose, noMatches) {
@@ -315,7 +344,7 @@
       name.disabled = !adding;
       nationality.hidden = nationalityLabel.hidden = !supports("nationality");
       nationality.disabled = !adding || nationality.hidden;
-      toggle.textContent = adding ? "Choose an existing player" : "Add new player";
+      toggle.textContent = adding ? "Use existing player" : "Add new player";
       toggle.setAttribute("aria-expanded", String(adding));
       suggestions.close();
     }
@@ -689,6 +718,7 @@
   for (const [index, element] of Array.from(form.querySelectorAll(".player-picker")).entries()) {
     pickers.push(createPicker(element, savedDraft.players?.[index]));
   }
+  form.querySelectorAll(".counter").forEach(setUpCounter);
   form.addEventListener("input", storeDraft);
   form.addEventListener("change", () => {
     if (!attempt) updateMatchType();

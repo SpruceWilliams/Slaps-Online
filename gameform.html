@@ -7,9 +7,10 @@
   <link rel="icon" href="favicon.png" type="image/png" sizes="96x96">
   <link rel="stylesheet" href="styles.css?v=public-audit-1">
   <link rel="stylesheet" href="forms.css?v=match-recording-1">
+  <link rel="stylesheet" href="gameform.css?v=scoreboard-1">
   <script src="js/config.js?v=managed-release-1" defer></script>
-  <script src="js/api.js?v=profile-rank-1" defer></script>
-  <script src="js/gameform.js?v=match-recording-1" defer></script>
+  <script src="js/api.js?v=form-details-1" defer></script>
+  <script src="js/gameform.js?v=scoreboard-1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -28,19 +29,18 @@
     </div>
   </header>
   <main id="main" class="container stack match-entry">
-    <section class="page-intro" aria-labelledby="record-title">
-      <h1 id="record-title">Record a match</h1>
-      <p id="match-intro" class="muted">Log a friendly or submit a rated result for referee verification.</p>
-    </section>
-
     <aside class="card" id="fixture-context" aria-label="Competition fixture" hidden>
       <h2 id="fixture-title">Loading fixture…</h2>
       <p id="fixture-status" class="muted" role="status"></p>
       <p id="fixture-stage" class="muted" hidden>Tournament stage <strong></strong></p>
       <a id="back-to-competition" class="link-soft" href="index.html#events">← Competition</a>
     </aside>
-    <form id="match-form" class="card match-form" method="post">
-      <div class="form-grid">
+    <form id="match-form" class="match-form" method="post">
+      <div class="match-heading">
+        <div class="match-title">
+          <h1>Record a match</h1>
+          <p class="muted">Type the scores or use the + and − buttons.</p>
+        </div>
         <label class="form-field">Match type
           <select name="match_type">
             <option value="friendly">Friendly (unrated)</option>
@@ -51,94 +51,115 @@
         <label class="form-field">Date played
           <input name="date" type="date" required>
         </label>
-        <label id="stage-field" class="form-field" hidden>Tournament stage
-          <select name="stage" disabled>
-            <option value="">Choose a stage</option>
-            <option value="league">League match</option>
-            <option value="knockout">Knockout match</option>
-            <option value="quarter_final">Quarter-final</option>
-            <option value="semi_final">Semi-final</option>
-            <option value="final">Final</option>
-            <option value="third_place">Third-place playoff</option>
-          </select>
-        </label>
       </div>
 
-      <fieldset class="entry-section">
-        <legend>Players</legend>
-        <div class="form-grid">
+      <fieldset class="match-board">
+        <legend class="sr-only">Players and scores</legend>
+        <div class="player-lineup">
           <div class="player-picker" data-player="1">
             <label for="player-1">Player 1</label>
             <input id="player-1" class="player-search" type="text" role="combobox"
                    aria-autocomplete="list" aria-controls="player-results-1"
                    aria-expanded="false" autocomplete="off" spellcheck="false"
-                   placeholder="Search player names" maxlength="80">
+                   placeholder="Search players" maxlength="80">
             <ul id="player-results-1" class="picker-results" role="listbox"
                 aria-label="Player 1 results" hidden></ul>
-            <button class="text-button add-player" type="button" aria-expanded="false"
-                    aria-controls="new-player-1">Add new player</button>
             <div id="new-player-1" class="new-player-fields" hidden>
-              <label for="new-name-1">New player 1 name</label>
-              <input id="new-name-1" class="new-player-name" type="text" maxlength="80" spellcheck="false" autocomplete="off">
+              <label for="new-name-1">New player 1</label>
+              <input id="new-name-1" class="new-player-name" type="text" placeholder="Enter name" maxlength="80" spellcheck="false" autocomplete="off">
               <label for="nationality-1">Nationality <span class="muted">(optional)</span></label>
               <select id="nationality-1" class="new-player-nationality">
                 <option value="">Unspecified</option>
               </select>
             </div>
+            <button class="text-button add-player" type="button" aria-expanded="false"
+                    aria-controls="new-player-1">Add new player</button>
           </div>
           <div class="player-picker" data-player="2">
             <label for="player-2">Player 2</label>
             <input id="player-2" class="player-search" type="text" role="combobox"
                    aria-autocomplete="list" aria-controls="player-results-2"
                    aria-expanded="false" autocomplete="off" spellcheck="false"
-                   placeholder="Search player names" maxlength="80">
+                   placeholder="Search players" maxlength="80">
             <ul id="player-results-2" class="picker-results" role="listbox"
                 aria-label="Player 2 results" hidden></ul>
-            <button class="text-button add-player" type="button" aria-expanded="false"
-                    aria-controls="new-player-2">Add new player</button>
             <div id="new-player-2" class="new-player-fields" hidden>
-              <label for="new-name-2">New player 2 name</label>
-              <input id="new-name-2" class="new-player-name" type="text" maxlength="80" spellcheck="false" autocomplete="off">
+              <label for="new-name-2">New player 2</label>
+              <input id="new-name-2" class="new-player-name" type="text" placeholder="Enter name" maxlength="80" spellcheck="false" autocomplete="off">
               <label for="nationality-2">Nationality <span class="muted">(optional)</span></label>
               <select id="nationality-2" class="new-player-nationality">
                 <option value="">Unspecified</option>
               </select>
             </div>
+            <button class="text-button add-player" type="button" aria-expanded="false"
+                    aria-controls="new-player-2">Add new player</button>
           </div>
         </div>
-        <p id="directory-status" class="muted" role="status"></p>
-        <button id="retry-directory" class="button button-secondary" type="button" hidden>Retry player lookup</button>
+        <div class="board-status">
+          <p id="directory-status" role="status"></p>
+          <button id="retry-directory" class="button button-secondary" type="button" hidden>Retry player lookup</button>
+        </div>
+        <div class="board-scores">
+          <div class="board-side" data-side="1">
+            <label for="rounds-1">Rounds<span class="sr-only"> won by <span data-player-label="1">Player 1</span></span></label>
+            <div class="counter">
+              <input id="rounds-1" name="player1_games" type="number" min="0" max="10000" step="1" inputmode="numeric" value="0" required>
+            </div>
+            <label for="slaps-1">Slaps<span class="sr-only"> won by <span data-player-label="1">Player 1</span></span></label>
+            <div class="counter">
+              <input id="slaps-1" name="player1_slaps" type="number" min="0" max="10000" step="1" inputmode="numeric" value="0" required>
+            </div>
+          </div>
+          <div class="board-side" data-side="2">
+            <label for="rounds-2">Rounds<span class="sr-only"> won by <span data-player-label="2">Player 2</span></span></label>
+            <div class="counter">
+              <input id="rounds-2" name="player2_games" type="number" min="0" max="10000" step="1" inputmode="numeric" value="0" required>
+            </div>
+            <label for="slaps-2">Slaps<span class="sr-only"> won by <span data-player-label="2">Player 2</span></span></label>
+            <div class="counter">
+              <input id="slaps-2" name="player2_slaps" type="number" min="0" max="10000" step="1" inputmode="numeric" value="0" required>
+            </div>
+          </div>
+        </div>
+        <span class="sr-only" id="score-update" role="status"></span>
       </fieldset>
 
-      <fieldset class="entry-section">
-        <legend>Result</legend>
-        <label class="form-field">Match winner
-          <select name="winner_side" required>
-            <option value="">Select the winner</option>
-            <option value="1">Player 1</option>
-            <option value="2">Player 2</option>
-          </select>
-        </label>
-
-        <div class="form-grid paired-scores">
-        <div class="score-column">
-          <h3 data-player-label="1">Player 1</h3>
-          <label class="form-field">Rounds won<span class="sr-only"> by Player 1</span>
-            <input name="player1_games" type="number" min="0" max="10000" step="1" inputmode="numeric" required>
+      <div class="match-details">
+        <div class="result-fields">
+          <label class="form-field">Match winner
+            <select name="winner_side" required>
+              <option value="">Select the winner</option>
+              <option value="1">Player 1</option>
+              <option value="2">Player 2</option>
+            </select>
           </label>
-          <label class="form-field">Slaps won<span class="sr-only"> by Player 1</span>
-            <input name="player1_slaps" type="number" min="0" max="10000" step="1" inputmode="numeric" required>
-          </label>
-        </div>
-        <div class="score-column">
-          <h3 data-player-label="2">Player 2</h3>
-          <label class="form-field">Rounds won<span class="sr-only"> by Player 2</span>
-            <input name="player2_games" type="number" min="0" max="10000" step="1" inputmode="numeric" required>
-          </label>
-          <label class="form-field">Slaps won<span class="sr-only"> by Player 2</span>
-            <input name="player2_slaps" type="number" min="0" max="10000" step="1" inputmode="numeric" required>
-          </label>
-        </div>
+          <div id="rated-fields" hidden>
+            <div class="form-field competition-picker" id="competition-field">
+              <label for="competition-name">Competition <span id="competition-optional" class="muted">(optional)</span></label>
+              <input id="competition-name" name="competition_name" maxlength="120" autocomplete="off"
+                     placeholder="Search or enter a name" role="combobox" aria-autocomplete="list"
+                     aria-controls="competition-suggestions" aria-expanded="false" aria-describedby="competition-feedback">
+              <input type="hidden" name="event_id">
+              <ul id="competition-suggestions" class="picker-results" role="listbox" aria-label="Competitions" hidden></ul>
+              <p id="competition-feedback" class="muted" aria-live="polite"></p>
+              <a id="competition-fixtures-link" class="link-soft" href="index.html#events" hidden>Choose a fixture on the competition page</a>
+              <button id="retry-competitions" class="text-button" type="button" hidden>Retry competition lookup</button>
+            </div>
+            <label id="referee-field" class="form-field">Referee name
+              <input name="referee" maxlength="80" autocomplete="off">
+            </label>
+            <label id="stage-field" class="form-field" hidden>Tournament stage
+              <select name="stage" disabled>
+                <option value="">Choose a stage</option>
+                <option value="league">League match</option>
+                <option value="knockout">Knockout match</option>
+                <option value="quarter_final">Quarter-final</option>
+                <option value="semi_final">Semi-final</option>
+                <option value="final">Final</option>
+                <option value="third_place">Third-place playoff</option>
+              </select>
+            </label>
+          </div>
         </div>
         <details class="secondary-fields">
           <summary>Discipline <span class="muted">(optional)</span></summary>
@@ -163,35 +184,15 @@
         </div>
           </div>
         </details>
-      </fieldset>
-
-      <fieldset id="rated-fields" class="entry-section" hidden>
-        <legend>Match details</legend>
-        <div class="form-grid">
-          <label id="referee-field" class="form-field">Referee name
-            <input name="referee" maxlength="80" autocomplete="off">
-          </label>
-          <div class="form-field competition-picker" id="competition-field">
-            <label for="competition-name">Competition name <span id="competition-optional" class="muted">(optional)</span></label>
-            <input id="competition-name" name="competition_name" maxlength="120" autocomplete="off"
-                   role="combobox" aria-autocomplete="list" aria-controls="competition-suggestions"
-                   aria-expanded="false" aria-describedby="competition-feedback">
-            <input type="hidden" name="event_id">
-            <ul id="competition-suggestions" class="picker-results" role="listbox" aria-label="Competitions" hidden></ul>
-            <p id="competition-feedback" class="muted" aria-live="polite"></p>
-            <a id="competition-fixtures-link" class="link-soft" href="index.html#events" hidden>Choose a fixture on the competition page</a>
-            <button id="retry-competitions" class="text-button" type="button" hidden>Retry competition lookup</button>
-          </div>
+        <p id="match-status" class="status-message" tabindex="-1" role="status" hidden></p>
+        <div class="form-actions">
+          <p id="winning-round">Remember to include the winning round.</p>
+          <button id="submit-match" type="submit" aria-describedby="winning-round" disabled>Finish match</button>
+          <button id="new-draft" class="button button-secondary" type="button" hidden>Start another draft</button>
+          <a id="verify-legacy-save" class="button button-secondary" href="matchtable.html?v=legacy-rankings-2&amp;fresh=1" hidden>Check match history</a>
         </div>
-      </fieldset>
-
-      <p id="match-status" class="status-message" tabindex="-1" role="status" hidden></p>
-      <div class="form-actions">
-        <button id="submit-match" class="button button-primary" type="submit" disabled>Submit result</button>
-        <button id="new-draft" class="button button-secondary" type="button" hidden>Start another draft</button>
-        <a id="verify-legacy-save" class="button button-secondary" href="matchtable.html?v=legacy-rankings-2&amp;fresh=1" hidden>Check match history</a>
-        <a class="button button-secondary" href="index.html">Back to rankings</a>
       </div>
+      <a class="link-soft back-link" href="index.html">← Back to rankings</a>
     </form>
     <noscript><p>Enable JavaScript to record a match.</p></noscript>
   </main>

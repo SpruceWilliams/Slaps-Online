@@ -66,12 +66,10 @@ function renderRatings(containerId, ratings, label) {
     badges.className = "ranking-form";
     const outcomes = String(rating.form5 || "").toUpperCase().match(/[WL]/g) || [];
     if (!outcomes.length) badges.textContent = "—";
-    for (const outcome of outcomes.slice(0, 5)) {
-      const badge = document.createElement("span");
-      badge.className = outcome === "W" ? "form-result form-win" : "form-result form-loss";
-      badge.textContent = outcome;
-      badge.title = outcome === "W" ? "Win" : "Loss";
-      badges.append(badge);
+    for (const [index, outcome] of outcomes.slice(0, 5).entries()) {
+      const detail = rating.form_results?.[index];
+      badges.append(window.Slaps.formBadge(detail?.outcome === outcome ? detail : { outcome },
+        outcome === "W" ? "form-result form-win" : "form-result form-loss"));
     }
     form.append(badges);
 

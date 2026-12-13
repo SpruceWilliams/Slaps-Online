@@ -9,7 +9,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
       'player1_yellow player1_red player2_yellow player2_red referee match_type competition_name stage elo_applied ' +
       'p1_elo_before p2_elo_before p1_elo_after p2_elo_after p1_elo_delta p2_elo_delta').split(' '),
     ratings: ['player_name', 'elo', 'games_played', 'flag', 'form5'],
-    rating_activity: ['match_id', 'date', 'player1', 'player2', 'winner', 'elo_applied'],
+    rating_activity: ['match_id', 'date', 'player1', 'player2', 'winner', 'elo_applied', 'player1_games', 'player2_games'],
     player_details: ['player_name', 'nationality', 'aliases', 'elo', 'games_played', 'archived'],
     player_links: ['player_name', 'aliases', 'archived'],
     competition_aliases: ['name', 'aliases', 'format', 'world_championship']
@@ -41,21 +41,36 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     return entry.promise;
   }
 
-  function officialRatings(ratings, matches) {
+  function formResult(match, side, projected) {
+    const own = 'player' + side, other = 'player' + (3 - side);
+    return { outcome: text(match.winner) === text(match[own]) ? 'W' : 'L', opponent: text(projected[other]),
+      rounds_for: number(match[own + '_games']), rounds_against: number(match[other + '_games']) };
+  }
+
+  function addOfficialForm(ratings, matches, links) {
     // Match the original Apps Script's last-five display. It reads the sheet's physical order.
     const form = new Map();
     for (let index = matches.length - 1; index >= 0; index--) {
       const match = matches[index];
       const [first, second, winner] = [match.player1, match.player2, match.winner].map(text);
       if (!rated(match) || !first || !second || !winner) continue;
-      for (const player of [first, second]) {
-        const previous = form.get(player) || '';
-        if (previous.length < 5) form.set(player, previous + (player === winner ? 'W' : 'L'));
+      const projected = projectedMatch(match, links);
+      for (const side of [1, 2]) {
+        // A linked alias can resolve the opponent label while keeping its own official rating history.
+        const player = text(match['player' + side]);
+        if (!form.has(player)) form.set(player, []);
+        const recent = form.get(player);
+        if (recent.length < 5) recent.push(formResult(match, side, projected));
       }
     }
-    return ratings.filter(row => Number(row.games_played) >= 5)
-      .map(row => ({ ...row, flag: text(row.flag) || 'GB', form5: (form.get(row.player_name) || '').padEnd(5, '-') }))
-      .sort((a, b) => Number(b.elo) - Number(a.elo));
+    return ratings.map(row => {
+      if (row.games_played < 5 && row.form5 == null) return row;
+      const recent = form.get(row.player_name) || [];
+      const outcomes = recent.map(result => result.outcome).join('');
+      const form5 = row.form5 ?? outcomes.padEnd(5, '-');
+      const saved = (String(form5).toUpperCase().match(/[WL]/g) || []).join('');
+      return { ...row, form5, form_results: saved === outcomes ? recent : [] };
+    });
   }
 
   async function loadRows(action) {
@@ -82,8 +97,9 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
           return (await sheetRows('matches')).slice().sort((a, b) => Number(a.match_id) - Number(b.match_id));
         }
         if (action === 'ratings') {
-          const [ratings, matches] = await Promise.all([sheetRows('rating_rows'), rows('rating_activity')]);
-          return officialRatings(ratings, matches);
+          return (await sheetRows('rating_rows')).filter(row => Number(row.games_played) >= 5)
+            .map(row => ({ ...row, flag: text(row.flag) || 'GB' }))
+            .sort((a, b) => Number(b.elo) - Number(a.elo));
         }
         if (action === 'players') {
           const ratings = await sheetRows('rating_rows');
@@ -122,7 +138,9 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
       try { saved = JSON.parse(storage?.getItem(storageKey) || 'null'); }
       catch { /* Storage may be unavailable in this browser. */ }
     }
-    if (Array.isArray(saved?.rows) && saved.expires > Date.now() && saved.expires <= Date.now() + cacheAge) {
+    // Older open tabs can still cache activity rows without the two round totals.
+    const hasScores = action !== 'rating_activity' || !saved?.rows?.length || saved.rows[0]?.player1_games !== undefined;
+    if (Array.isArray(saved?.rows) && hasScores && saved.expires > Date.now() && saved.expires <= Date.now() + cacheAge) {
       const entry = { promise: Promise.resolve(saved.rows), expires: saved.expires };
       lists.set(action, entry);
       return entry.promise;
@@ -276,9 +294,10 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
   }
 
   async function leaderboardState() {
-    const [ratings, activity, links, directory] = await Promise.all([
+    const [savedRatings, activity, links, directory] = await Promise.all([
       latestRatings(), rows('rating_activity'), playerLinks(), optionalRows('player_links')
     ]);
+    const ratings = addOfficialForm(savedRatings, activity, links);
     const dates = activityDates(activity);
     const archived = new Set(directory.filter(row => row.archived === true).map(row => key(row.player_name)));
     const eligible = ratings.filter(row => {
@@ -325,12 +344,12 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
         if (id === null) {
           snapshot.unresolved = true;
         } else {
+          const side = row.player1 === name ? 1 : 2;
           if (row.winner === row.player1 || row.winner === row.player2) {
-            snapshot.form.push({ id, outcome: row.winner === name ? 'W' : 'L' });
+            snapshot.form.push({ id, result: formResult(row, side, projected) });
           }
           // The original backend updates Elo when the result is submitted, in match ID order.
           if (id > snapshot.id) {
-            const side = row.player1 === name ? 1 : 2;
             Object.assign(snapshot, { id, elo: number(row[`p${side}_elo_after`]) });
           }
         }
@@ -345,11 +364,12 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
       const linkedRating = linkedTargets.has(name) ? number(detail?.elo) : null;
       const count = rating?.games_played ?? (linkedRating === null ? null : number(detail?.games_played)) ?? snapshot?.count ?? 0;
       const recordedElo = snapshot?.unresolved ? null : snapshot?.elo ?? null;
-      const form = snapshot?.form.sort((a, b) => b.id - a.id).slice(0, 5).map(row => row.outcome).join('') || '';
+      const recent = snapshot?.form.sort((a, b) => b.id - a.id).slice(0, 5).map(row => row.result) || [];
       const nationality = typeof detail?.nationality === 'string' ? country(detail.nationality) : rating?.flag || '';
       const archived = archivedNames.has(key(name));
       return { id: name, name, aliases: aliasesOf(detail?.aliases), nationality, elo: rating?.elo ?? linkedRating ?? recordedElo,
-        games_played: count, last_played: dates.get(key(name)) || '', form5: rating?.form5 ?? form,
+        games_played: count, last_played: dates.get(key(name)) || '',
+        form5: rating?.form5 ?? recent.map(result => result.outcome).join(''), form_results: rating?.form_results ?? recent,
         ...(linkedMatches.has(name) ? { linked_match_count: linkedMatches.get(name) } : {}),
         rank: position?.rank ?? null, ranked: position?.rank != null,
         rank_status: archived ? 'archived' : position?.inactive ? 'inactive' : position?.rank != null ? 'ranked' :
