@@ -15,7 +15,7 @@ async function main() {
     usePlayedDate: true, signal: AbortSignal.timeout(30000) });
   const h = await read('world_history');
   assert.ok(h.events && h.profiles, 'Expected the world_history deployment');
-  const request = action => action === 'world_history' ? h : read(action);
+  const request = async action => action === 'world_history' ? h : read(action);
   const profiles = new Map(h.profiles.map(p => [p.id, p]));
   const last = new Map();
   const ids = new Set();
