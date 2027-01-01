@@ -8,6 +8,7 @@ Keep a versioned copy of the untouched original deployment (version 27). Add the
 
 - In `doGet`, after defining `action`, return `slapsLegacyAdminStatus()` for `admin_status`.
 - In `doGet`, after opening the original workbook, return `slapsLegacyPublicPlayers(ss)` for `player_details` and `slapsLegacyPublicCompetitionAliases(ss)` for `competition_aliases`.
+- In `doGet`, after opening the workbook, return `slapsWorldHistoryResponse_(ss)` for `world_history`. See [World ranking history](WorldHistory.md) for the backfill, validation, scheduled refresh, and dated corrections.
 - In `doGet`, after opening the workbook, return `slapsLegacyMatchRecording(ss)` for `match_recording`. For `managed_events` and `managed_competition`, return `slapsManagedTournamentGet(action, ss, e.parameter)`.
 - At the beginning of `doPost`, if the request contains `admin_payload`, return `slapsLegacyAdminPost(e, openWorkbook)`. Pass a function for `openWorkbook` that opens the same spreadsheet as the original handler.
 - In the same place, before acquiring the original submission lock, return `slapsLegacySubmit(e, openWorkbook)` when `e.parameter.slaps_result_api === '1'`, and `slapsManagedTournamentPost(e, openWorkbook)` when `e.parameter.slaps_tournament_api === '1'`. Both functions acquire the same script lock themselves.

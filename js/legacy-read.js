@@ -503,107 +503,65 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
     return honours.sort((a, b) => b.date.localeCompare(a.date) || a.event_name.localeCompare(b.event_name));
   }
 
-  function rankProgression(matches, players, name, today) {
-    const unavailable = reason => ({ rank: null, rank_total: null, rank_status: 'unavailable', rank_reason: reason });
-    const unranked = { rank: null, rank_total: null, rank_status: 'unranked', rank_reason: '' };
-    const position = (rank, total) => ({ rank, rank_total: total, rank_status: 'ranked', rank_reason: '' });
-    const player = players.find(entry => entry.id === name);
-    const profiles = new Map(players.map(entry => [entry.id, entry]));
-    const observed = new Map();
-    const byDate = new Map();
-    const dates = new Set([today]);
-    let failure = '';
-    let knownOwnCount = true;
-    for (const match of matches) {
-      const date = day(match.date);
-      if (!date || date > today) {
-        failure ||= 'A result has an unresolved played date.';
-        if (match.elo_applied && [match.player1, match.player2].includes(name)) knownOwnCount = false;
-        continue;
+  // Read one materialized history for the whole table. Only project the
+  // selected profile's changes here. No historical Elo calculation in JS.
+  let historyCache;
+  function worldHistory() {
+    if (historyCache?.expires > Date.now()) return historyCache.promise;
+    const entry = { expires: Infinity };
+    entry.promise = read('world_history', {}).then(data => {
+      if (!Array.isArray(data?.events) || !Array.isArray(data.profiles) || !day(data.as_of)) {
+        throw Error('Invalid ranking history');
       }
-      if (!byDate.has(date)) byDate.set(date, []);
-      byDate.get(date).push(match);
-      dates.add(date);
-      const expiry = new Date(Date.parse(date + 'T00:00:00Z') + 270 * 86400000).toISOString().slice(0, 10);
-      if (expiry <= today) dates.add(expiry);
-      if (!match.elo_applied) continue;
-      for (const side of [1, 2]) {
-        const id = match['player' + side];
-        if (!profiles.has(id) || match[`p${side}_recorded_as`]) failure ||= 'A linked result has a separate saved rating history.';
-        if (id === name && match[`p${side}_recorded_as`]) knownOwnCount = false;
-        const current = observed.get(id) || { count: 0, matchId: 0, elo: null };
-        current.count++;
-        if (Number(match.match_id) > current.matchId) {
-          current.matchId = Number(match.match_id);
-          current.elo = number(match[`p${side}_elo_after`]);
-        }
-        observed.set(id, current);
-      }
-    }
-    for (const profile of players) {
-      if (profile.archived) failure ||= 'An earlier player archive date is unavailable.';
-      if ((observed.get(profile.id)?.count ?? 0) !== profile.games_played ||
-          (profile.games_played && observed.get(profile.id)?.elo !== profile.elo)) {
-        failure ||= 'The public rated results do not reconcile with all saved ratings and match counts.';
-      }
-    }
-
-    const ratings = new Map();
-    knownOwnCount &&= Boolean(player && (observed.get(name)?.count ?? 0) === player.games_played);
-    const rank_timeline = [];
-    let best_rank = null;
-    let verified_from = null;
-    for (const date of [...dates].sort()) {
-      for (const match of byDate.get(date) || []) {
-        for (const side of [1, 2]) {
-          const id = match['player' + side];
-          const state = ratings.get(id) || { elo: null, count: 0, active: date };
-          state.active = date;
-          if (match.elo_applied && !match[`p${side}_recorded_as`]) {
-            const before = number(match[`p${side}_elo_before`]);
-            const after = number(match[`p${side}_elo_after`]);
-            if (before !== (state.count ? state.elo : 1000) || after === null) {
-              failure ||= 'The saved Elo snapshots do not reconcile in played-date order.';
-            }
-            state.elo = after;
-            state.count++;
-          }
-          ratings.set(id, state);
-        }
-      }
-
-      const own = ratings.get(name);
-      let status;
-      if (!failure) {
-        const eligible = players.filter(entry => {
-          const state = ratings.get(entry.id);
-          return state?.count >= 5 && !isInactive(state.count, state.active, date);
-        }).sort((a, b) => ratings.get(b.id).elo - ratings.get(a.id).elo);
-        const index = eligible.findIndex(entry => entry.id === name);
-        const tied = index >= 0 && eligible.some(entry => entry.id !== name && ratings.get(entry.id).elo === own.elo);
-        status = tied ? unavailable('The order of tied players on this date cannot be verified.') :
-          index >= 0 ? position(index + 1, eligible.length) : unranked;
-        verified_from ||= date;
-      } else {
-        status = (knownOwnCount && (own?.count ?? 0) < 5) || (player && player.games_played < 5) ?
-          unranked : unavailable(failure);
-      }
-      if (date === today && player) {
-        if (player.rank != null) status = position(player.rank, players.filter(entry => entry.rank != null).length);
-        else if (player.rank_status === 'inactive' || player.rank_status === 'archived') status = unranked;
-      }
-      rank_timeline.push({ date, elo: date === today ? player?.elo ?? own?.elo : own?.elo, ...status });
-      if (status.rank !== null && (!failure || date !== today) && (!best_rank || status.rank < best_rank.rank)) {
-        best_rank = { rank: status.rank, date };
-      }
-    }
-    return { rank_timeline, best_rank, verified_from, as_of: today, reason: failure };
+      entry.expires = Date.now() + cacheAge;
+      return data;
+    }).catch(error => {
+      if (historyCache === entry) historyCache = null;
+      throw error;
+    });
+    historyCache = entry;
+    return entry.promise;
   }
 
-  function playerHistory(matches, name, players = []) {
+  function projectHistory(data, name) {
+    const person = data.profiles.find(p => key(p.name) === key(name));
+    const timeline = new Map();
+    let latest;
+    for (const event of data.events) {
+      const change = event.changes.find(c => c[0] === person?.id);
+      if (change) latest = change;
+      if (!latest) continue;
+      const verified = event.final && latest[6];
+      timeline.set(event.date, { date: event.date, elo: latest[3],
+        rank: verified ? latest[1] : null, rank_total: verified ? event.total : null,
+        rank_status: verified ? latest[5] : 'incomplete',
+        rank_reason: verified ? '' : 'The order or eligibility on this date is uncertain.' });
+    }
+    return { rank_timeline: [...timeline.values()], best_rank: person?.best || null,
+      best_status: person?.status || 'incomplete', as_of: data.as_of };
+  }
+
+  async function rankingsAt(date) {
+    const data = await worldHistory();
+    if (!day(date) || day(date) !== date || date > data.as_of) throw Error('Outside ranking history');
+    const profiles = new Map(data.profiles.map(p => [p.id, p.name]));
+    const positions = new Map();
+    let last;
+    for (const event of data.events) {
+      if (event.date > date) break;
+      for (const change of event.changes) positions.set(change[0], change);
+      last = event;
+    }
+    const rows = [...positions.values()].filter(c => c[1] != null)
+      .sort((a, b) => a[1] - b[1]).map(([id, rank, , elo, , , verified]) =>
+        ({ player_name: profiles.get(id), rank, elo, verified: Boolean(last?.final && verified) }));
+    return { date, rows, provisional: Boolean(last && !last.final) || rows.some(r => !r.verified) };
+  }
+
+  function playerHistory(matches, name, data) {
     const sorted = matches.slice().sort((a, b) => day(a.date).localeCompare(day(b.date)) || Number(a.match_id) - Number(b.match_id));
-    const progress = name ? rankProgression(sorted, players, name, localDay()) :
-      { rank_timeline: [], best_rank: null, verified_from: null, reason: rankReason };
+    const progress = data ? projectHistory(data, name) :
+      { rank_timeline: [], best_rank: null, best_status: 'error', reason: rankReason };
     const byDate = new Map(progress.rank_timeline.map(point => [point.date, point]));
     const points = [];
     const lastByDate = new Map();
@@ -619,13 +577,15 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
       const status = { rank: rank.rank, rank_total: rank.rank_total, rank_status: rank.rank_status, rank_reason: rank.rank_reason };
       if (!points.length && before !== null) points.push({ ...context, ...status, elo: before, delta: null, phase: 'before' });
       if (elo !== null) points.push({ ...context, ...status, elo, delta: number(row[`p${side}_elo_delta`]), phase: 'after' });
-      lastByDate.set(row.date, elo === null ? null : { date: row.date, match_id: row.match_id, elo, ...status });
+      lastByDate.set(row.date, elo === null ? null : { date: row.date, match_id: row.match_id,
+        elo: rank.rank_status === 'incomplete' ? elo : rank.elo ?? elo, ...status });
     }
     const days = [...lastByDate.values()].filter(Boolean);
     return { ...progress, points, days };
   }
 
   async function get(action, params = {}, managedEvents) {
+    if (action === 'world_rankings_at') return rankingsAt(params.date);
     if (action === 'ratings' || action === 'inactive_rankings') {
       return limit(await worldRankings(action === 'inactive_rankings'), params.limit);
     }
@@ -680,7 +640,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
         const names = [...new Set(records.flatMap(row => [row.player1, row.player2]).filter(Boolean))].map(id => ({ id }));
         const requested = params.player || params.id;
         const selected = await resolveRenamed(names, links.get(key(requested)) || requested, 'player_details', 'player_name');
-        if (action === 'player_history') return playerHistory(records, selected?.id, await directory(false));
+        if (action === 'player_history') return playerHistory(records, selected?.id || requested, await worldHistory().catch(() => null));
         records = selected ? records.filter(row => row.player1 === selected.id || row.player2 === selected.id) : [];
       }
       if (action === 'player_history') return playerHistory([], '');
@@ -696,6 +656,7 @@ window.createSlapsLegacyReads = function (read, { storage, endpoint = '', refres
   }
 
   function clear() {
+    historyCache = null;
     lists.clear();
     sheetLists.clear();
     bypassSheet = true;

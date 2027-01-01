@@ -9,13 +9,13 @@
   <link rel="preconnect" href="https://docs.google.com" crossorigin>
   <link rel="preconnect" href="https://script.google.com" crossorigin>
   <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
-  <link rel="modulepreload" href="js/legacy-read.js?v=form-details-1">
+  <link rel="modulepreload" href="js/legacy-read.js?v=world-history-1">
   <link rel="modulepreload" href="js/legacy-sheet.js?v=form-details-1">
   <script src="js/config.js?v=managed-release-1" defer></script>
-  <script src="js/api.js?v=form-details-1" defer></script>
+  <script src="js/api.js?v=world-history-1" defer></script>
   <script src="js/form-results.js?v=form-details-1" defer></script>
   <script src="js/ratings.js?v=form-details-1" defer></script>
-  <script src="js/elotable.js?v=legacy-rankings-2" defer></script>
+  <script src="js/elotable.js?v=world-history-1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to content</a>
@@ -40,9 +40,15 @@
         <a class="button button-primary" href="gameform.html?v=legacy-rankings-2">Record a match ↗</a>
       </div>
       <p class="muted">Players qualify after five rated matches. Inactive players have their own leaderboard. Recent form is shown most recent first. <a href="index.html#players-title">Find any player</a>.</p>
-      <p><a href="#rookie-rankings">Rookie leaderboard</a> · <a href="#inactive-rankings">Inactive leaderboard</a></p>
+      <p><a href="#historical-rankings">Rankings by date</a> · <a href="#rookie-rankings">Rookie leaderboard</a> · <a href="#inactive-rankings">Inactive leaderboard</a></p>
       <div id="elo-full"><p class="muted" role="status">Loading rankings…</p></div>
     </section>
+    <details class="card" id="historical-rankings">
+      <summary><strong>Rankings by date</strong></summary>
+      <p><label>End of day <input type="date" id="ranking-date"></label></p>
+      <p class="muted" role="status" id="ranking-date-status">Choose a date to see the world rankings.</p>
+      <div class="table-wrap" id="ranking-date-table"></div>
+    </details>
     <details class="card" id="rookie-rankings">
       <summary><strong>Rookie leaderboard</strong></summary>
       <p class="muted">All players with one to four rated matches.</p>

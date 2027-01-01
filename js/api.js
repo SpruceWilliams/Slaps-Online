@@ -74,7 +74,7 @@
 
   async function getLegacyReads() {
     if (!legacyReads) {
-      legacyReads = import("./legacy-read.js?v=form-details-1")
+      legacyReads = import("./legacy-read.js?v=world-history-1")
         .then(() => {
           let storage;
           try { storage = window.sessionStorage; }

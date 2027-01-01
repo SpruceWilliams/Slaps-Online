@@ -9,6 +9,9 @@
   const details = byId('profile-detail');
   const dayMs = 86400000;
   const dateFormat = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeZone: 'UTC' });
+  const fullDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' });
+  const suffix = new Intl.PluralRules('en-GB', { type: 'ordinal' });
+  const ordinal = rank => rank + ({ one: 'st', two: 'nd', few: 'rd' }[suffix.select(rank)] || 'th');
   const axisDateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   const isRated = row => row.elo_applied === true || String(row.elo_applied).toLowerCase() === 'true';
   const rating = value => value === '' || value == null || !Number.isFinite(Number(value)) ? null : Number(value);
@@ -48,7 +51,8 @@
   }
 
   function metricList(pairs) {
-    return pairs.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join('');
+    return pairs.map(([label, value, note]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}` +
+      (note ? `<small>${escapeHtml(note)}</small>` : '') + '</dd></div>').join('');
   }
 
   function status() {
@@ -219,11 +223,13 @@
       : '—';
     const longest = summary.longest;
     const bestRank = history?.best_rank;
-    const best = bestRank ? `#${bestRank.rank} · ${when(bestRank.date)}` +
-      (history.verified_from ? ` · Verified since ${when(history.verified_from)}` : '') :
-      historyLoading ? 'Checking ranking history…' : profile.games_played < 5 ? 'Unranked' : 'Unavailable';
+    const best = bestRank ? ordinal(bestRank.rank) : historyLoading ? 'Checking ranking history…' :
+      history?.best_status === 'never' ? 'Never ranked' :
+      history?.best_status === 'incomplete' ? 'Historical data incomplete' : 'Unavailable';
+    const achieved = bestRank ? (bestRank.firstCertain ? 'First achieved ' : 'First confirmed ') +
+      fullDate.format(time(bestRank.date)) + (profile.rank === bestRank.rank ? ' · Current best' : '') : '';
     byId('playerExtras').innerHTML = metricList([
-      ['Career-best rank', best],
+      ['Career-best rank', best, achieved],
       ['Highest Elo (rated)', summary.peak ?? '—'], ['Lowest Elo (rated)', summary.low ?? '—'],
       ['Longest winning streak', summary.streak ? `${summary.streak} ${summary.streak === 1 ? 'win' : 'wins'}` : '—'],
       ['Best win by opponent Elo', description(summary.best)],
@@ -359,7 +365,7 @@
     const note = byId('elo-rank-note');
     const scope = period.value !== 'all' || !!competition.value;
     const rankNote = historyLoading ? 'Checking historical rankings…' :
-      history?.rank_timeline?.length && chart.some(point => point.rank_status === 'unavailable') ?
+      history?.rank_timeline?.length && chart.some(point => ['unavailable', 'incomplete'].includes(point.rank_status)) ?
         'Historical rankings appear where they can be verified.' : '';
     note.textContent = [scope ? 'Dates follow your filters. Each point uses the full rated history for that day.' :
       'Each point shows the final recorded Elo for a day of rated play.', rankNote].filter(Boolean).join(' ');
@@ -377,7 +383,10 @@
 
   function rankLabel(point) {
     if (point.rank != null) return `End-of-day rank #${point.rank}${point.rank_total ? ` of ${point.rank_total}` : ''}`;
-    if (point.rank_status === 'unranked') return 'Unranked';
+    if (point.rank_status === 'unranked' || history?.best_status === 'never') return 'Unranked';
+    if (point.rank_status === 'inactive') return 'Inactive';
+    if (point.rank_status === 'excluded') return 'Unranked';
+    if (point.rank_status === 'incomplete') return 'Historical data incomplete';
     if (historyLoading) return missingRank();
     return `Rank unavailable${point.rank_reason ? ' · ' + point.rank_reason : ''}`;
   }
